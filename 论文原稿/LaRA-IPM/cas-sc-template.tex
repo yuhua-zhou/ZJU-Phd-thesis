@@ -1,0 +1,389 @@
+%% 
+%% Copyright 2019-2020 Elsevier Ltd
+%% 
+%% This file is part of the 'CAS Bundle'.
+%% --------------------------------------
+%% 
+%% It may be distributed under the conditions of the LaTeX Project Public
+%% License, either version 1.2 of this license or (at your option) any
+%% later version.  The latest version of this license is in
+%%    http://www.latex-project.org/lppl.txt
+%% and version 1.2 or later is part of all distributions of LaTeX
+%% version 1999/12/01 or later.
+%% 
+%% The list of all files belonging to the 'CAS Bundle' is
+%% given in the file `manifest.txt'.
+%% 
+%% Template article for cas-sc documentclass for 
+%% double column output.
+
+%\documentclass[a4paper,fleqn,longmktitle]{cas-sc}
+\documentclass[a4paper,fleqn]{cas-sc}
+
+% \usepackage[numbers]{natbib}
+%\usepackage[authoryear]{natbib}
+\usepackage[authoryear,longnamesfirst]{natbib}
+
+
+
+% Use the postscript times font!
+\usepackage{times}
+\usepackage{soul}
+\usepackage{url}
+% \usepackage[colorlinks=true,linkcolor=blue, citecolor=blue, urlcolor=blue]{hyperref}
+\usepackage[utf8]{inputenc}
+\usepackage[small]{caption}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}  % For \mathbb and other math commands
+\usepackage{amsfonts} % For additional math fonts like \mathbb
+\usepackage{amsthm}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage[switch]{lineno}
+\usepackage{subcaption}
+
+% \usepackage[square, numbers, comma, sort&compress]{natbib}
+\usepackage{natbib}
+
+\usepackage{xcolor}
+\usepackage{colortbl}
+\definecolor{skyblue}{RGB}{224, 255, 255}
+\definecolor{gbypink}{rgb}{0.99, 0.91, 0.95} % 淡紫
+\definecolor{darkgreen}{RGB}{23, 80, 238}
+
+\usepackage{listings}
+% set listings style
+\lstset{
+  basicstyle=\ttfamily,
+  showstringspaces=false,
+  commentstyle=\color{gray},
+  keywordstyle=\color{blue},
+  stringstyle=\color{darkgreen},
+  morecomment=[l][\color{magenta}]{:},
+  morecomment=[s]{/*}{*/},
+  morecomment=[l]//,
+  morestring=[b]',
+  morestring=[b]",
+  breaklines=true,
+  postbreak=\mbox{\textcolor{red}{$\hookrightarrow$}\space},
+  frame=single,
+  numbers=left,
+  numberstyle=\tiny,
+  language=python, % 我们使用python语言的设置，因为JSON没有预设的语言
+  morekeywords={true, false, null} % JSON的关键字
+}
+
+
+
+
+
+%%%Author definitions
+\def\tsc#1{\csdef{#1}{\textsc{\lowercase{#1}}\xspace}}
+\tsc{WGM}
+\tsc{QE}
+\tsc{EP}
+\tsc{PMS}
+\tsc{BEC}
+\tsc{DE}
+%%%
+
+% Uncomment and use as if needed
+%\newtheorem{theorem}{Theorem}
+%\newtheorem{lemma}[theorem]{Lemma}
+%\newdefinition{rmk}{Remark}
+%\newproof{pf}{Proof}
+%\newproof{pot}{Proof of Theorem \ref{thm}}
+
+\begin{document}
+\let\WriteBookmarks\relax
+\def\floatpagepagefraction{1}
+\def\textpagefraction{.001}
+
+% Short title
+\shorttitle{Leveraging social media news}
+
+% Short author
+\shortauthors{CV Radhakrishnan et~al.}
+
+% Main title of the paper
+\title [mode = title]{LaRA: Layer-wise Rank Allocation for Efficient Fine-tuning of Pruned Large Language Models}                      
+% Title footnote mark
+% eg: \tnotemark[1]
+\tnotemark[1,2]
+
+% Title footnote 1.
+% eg: \tnotetext[1]{Title footnote text}
+% \tnotetext[<tnote number>]{<tnote text>} 
+\tnotetext[1]{This document is the results of the research
+   project funded by the National Science Foundation.}
+
+\tnotetext[2]{The second title footnote which is a longer text matter
+   to fill through the whole text width and overflow into
+   another line in the footnotes area of the first page.}
+
+
+% First author
+%
+% Options: Use if required
+% eg: \author[1,3]{Author Name}[type=editor,
+%       style=chinese,
+%       auid=000,
+%       bioid=1,
+%       prefix=Sir,
+%       orcid=0000-0000-0000-0000,
+%       facebook=<facebook id>,
+%       twitter=<twitter id>,
+%       linkedin=<linkedin id>,
+%       gplus=<gplus id>]
+% \author[1,3]{CV Radhakrishnan}[type=editor,
+%                         auid=000,bioid=1,
+%                         prefix=Sir,
+%                         role=Researcher,
+%                         orcid=0000-0001-7511-2910]
+
+% % Corresponding author indication
+% \cormark[1]
+
+% % Footnote of the first author
+% \fnmark[1]
+
+% % Email id of the first author
+% \ead{cvr_1@tug.org.in}
+
+% % URL of the first author
+% \ead[url]{www.cvr.cc, cvr@sayahna.org}
+
+% %  Credit authorship
+% \credit{Conceptualization of this study, Methodology, Software}
+
+% % Address/affiliation
+% \affiliation[1]{organization={Elsevier B.V.},
+%     addressline={Radarweg 29}, 
+%     city={Amsterdam},
+%     % citysep={}, % Uncomment if no comma needed between city and postcode
+%     postcode={1043 NX}, 
+%     % state={},
+%     country={The Netherlands}}
+
+% % Second author
+% \author[2,4]{Han Theh Thanh}[style=chinese]
+
+% % Third author
+% \author[2,3]{CV Rajagopal}[%
+%    role=Co-ordinator,
+%    suffix=Jr,
+%    ]
+% \fnmark[2]
+% \ead{cvr3@sayahna.org}
+% \ead[URL]{www.sayahna.org}
+
+% \credit{Data curation, Writing - Original draft preparation}
+
+% % Address/affiliation
+% \affiliation[2]{organization={Sayahna Foundation},
+%     % addressline={}, 
+%     city={Jagathy},
+%     % citysep={}, % Uncomment if no comma needed between city and postcode
+%     postcode={695014}, 
+%     state={Trivandrum},
+%     country={India}}
+
+% % Fourth author
+% \author%
+% [1,3]
+% {Rishi T.}
+% \cormark[2]
+% \fnmark[1,3]
+% \ead{rishi@stmdocs.in}
+% \ead[URL]{www.stmdocs.in}
+
+% \affiliation[3]{organization={STM Document Engineering Pvt Ltd.},
+%     addressline={Mepukada}, 
+%     city={Malayinkil},
+%     % citysep={}, % Uncomment if no comma needed between city and postcode
+%     postcode={695571}, 
+%     state={Trivandrum},
+%     country={India}}
+
+% Corresponding author text
+% \cortext[cor1]{Corresponding author}
+% \cortext[cor2]{Principal corresponding author}
+
+% % Footnote text
+% \fntext[fn1]{This is the first author footnote. but is common to third
+%   author as well.}
+% \fntext[fn2]{Another author footnote, this is a very long footnote and
+%   it should be a really long footnote. But this footnote is not yet
+%   sufficiently long enough to make two lines of footnote text.}
+
+% % For a title note without a number/mark
+% \nonumnote{This note has no numbers. In this work we demonstrate $a_b$
+%   the formation Y\_1 of a new type of polariton on the interface
+%   between a cuprous oxide slab and a polystyrene micro-sphere placed
+%   on the slab.
+%   }
+
+% Here goes the abstract
+\begin{abstract}
+Structural pruning methods are widely used to compress the size of large language models (LLMs). While the Low-Rank Adaptation (LoRA) technique was proposed to fine-tune pruned LLMs to restore their original performance, it can lead to suboptimal results if distributional differences between layers are not considered. Existing methods attempt to adjust rank values during training or propose a model-specific prediction method to dynamically allocate rank values. However, these methods face challenges in terms of computational resources and generalizability. To address these challenges, we propose LaRA, an automatic framework that profiles the layer features (e.g., information, pruning setting, and position) of pruned LLMs, based on which it provides the optimal rank configuration to better restore performance. Specifically, we design a Rank Allocator to allocate rank configurations according to these layer features, and we train it using a policy-gradient method. To facilitate this, we also propose a Scoring Model that serves as a reward model to predict potential performance. Additionally, we collected approximately 1k real-world rank–performance pairs as our dataset, which were extended through data augmentation, to train these models. We conduct quantitative experiments using different LLMs on seven benchmarks. The results demonstrate that LaRA outperforms existing methods, delivering an accuracy improvement of 2.4\% and a memory reduction of 48.7\% than baselines, indicating that LaRA achieves both better performance recovery and computational resource savings. Furthermore, extended experiments show that LaRA generalizes well across various pruning settings and models.
+\end{abstract}
+
+
+% Use if graphical abstract is present
+% \begin{graphicalabstract}
+% \includegraphics{figs/grabs.pdf}
+% \end{graphicalabstract}
+
+
+% Research highlights
+% \begin{highlights}
+% % \item Propose \textbf{LaRA}, an automated framework aiming to restore the performance of the pruned Large Language Models (LLMs) using the LoRA method, which is the widely used parameter-efficient finetuning method. LaRA can capture the varying characteristics across layers to dynamically provide the optimal rank configurations of LoRA to restore near-original performance with minimal overhead. 
+
+% \item Introduce \textbf{LaRA}, an automated framework that restores pruned LLMs via LoRA by assigning layer-specific ranks, achieving optimal performance with minimal overhead.
+
+
+% % \item Design a \textbf{Rank Allocation Model} to predict optimal rank configurations of LoRA and optimize its parameters with the policy-gradient algorithm of reinforcement learning. Design a \textbf{Score Model} role as the environment in the reinforcement learning to estimate the performance as the reward for the given rank configurations, thereby facilitating the training process.
+
+% \item Propose a \textbf{Rank Allocation Model}, trained with policy-gradient reinforcement learning, and a \textbf{Score Model} environment that evaluates rank configurations as rewards.
+
+
+% % \item Construct a diverse dataset of architecture–accuracy pairs from real-world fine-tuning experiments, including various pruning settings, LLM families, and rank configurations, ensuring robust training of both models. 
+
+% \item Build a diverse dataset of architecture–accuracy pairs spanning pruning levels, LLM families, and ranks to robustly train both models.
+
+
+% % \item Conduct extensive experiments across various tasks, pruning settings, and LLMs to demonstrate the effectiveness and broad applicability of \textbf{LaRA}. Extended studies demonstrate its generalizability across various pruning settings and LLMs.
+
+% \item Extensive experiments across tasks, pruning settings, and LLMs validate \textbf{LaRA}'s effectiveness and generality.
+
+
+% \end{highlights}
+
+
+
+% Keywords
+% Each keyword is seperated by \sep
+\begin{keywords}
+Parameter-efficient fine-tuning \sep
+Low-rank adaptation \sep
+Parameter optimization \sep
+Reinforcement learning
+\end{keywords}
+
+
+\maketitle
+
+\input{pages/01_intro}
+\input{pages/02_related}
+\input{pages/03_background}
+\input{pages/04_method}
+\input{pages/05_evaluation}
+\input{pages/06_conclusion}
+
+
+
+% \section{Bibliography}
+
+% Two bibliographic style files (\verb+*.bst+) are provided ---
+% {model1-num-names.bst} and {model2-names.bst} --- the first one can be
+% used for the numbered scheme. This can also be used for the numbered
+% with new options of {natbib.sty}. The second one is for the author year
+% scheme. When  you use model2-names.bst, the citation commands will be
+% like \verb+\citep+,  \verb+\citet+, \verb+\citealt+ etc. However when
+% you use model1-num-names.bst, you may use only \verb+\cite+ command.
+
+% \verb+thebibliography+ environment.  Each reference is a\linebreak
+% \verb+\bibitem+ and each \verb+\bibitem+ is identified by a label,
+% by which it can be cited in the text:
+
+% \noindent In connection with cross-referencing and
+% possible future hyperlinking it is not a good idea to collect
+% more that one literature item in one \verb+\bibitem+.  The
+% so-called Harvard or author-year style of referencing is enabled
+% by the \LaTeX{} package {natbib}. With this package the
+% literature can be cited as follows:
+
+% \begin{enumerate}[\textbullet]
+% \item Parenthetical: \verb+\citep{WB96}+ produces (Wettig \& Brown, 1996).
+% \item Textual: \verb+\citet{ESG96}+ produces Elson et al. (1996).
+% \item An affix and part of a reference:\break
+% \verb+\citep[e.g.][Ch. 2]{Gea97}+ produces (e.g. Governato et
+% al., 1997, Ch. 2).
+% \end{enumerate}
+
+% In the numbered scheme of citation, \verb+\cite{<label>}+ is used,
+% since \verb+\citep+ or \verb+\citet+ has no relevance in the numbered
+% scheme.  {natbib} package is loaded by {cas-sc} with
+% \verb+numbers+ as default option.  You can change this to author-year
+% or harvard scheme by adding option \verb+authoryear+ in the class
+% loading command.  If you want to use more options of the {natbib}
+% package, you can do so with the \verb+\biboptions+ command.  For
+% details of various options of the {natbib} package, please take a
+% look at the {natbib} documentation, which is part of any standard
+% \LaTeX{} installation.
+
+% \appendix
+% \section{My Appendix}
+% Appendix sections are coded under \verb+\appendix+.
+
+% \verb+\printcredits+ command is used after appendix sections to list 
+% author credit taxonomy contribution roles tagged using \verb+\credit+ 
+% in frontmatter.
+
+% \printcredits
+
+
+
+%% Loading bibliography style file
+% \bibliographystyle{model1-num-names}
+\bibliographystyle{cas-model2-names}
+% Loading bibliography database
+\bibliography{cas-refs}
+
+
+
+
+
+
+% %\vskip3pt
+% \bio{}
+% Author biography without author photo.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% \endbio
+
+% % \bio{figs/pic1}
+% Author biography with author photo.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% \endbio
+
+% % \bio{figs/pic1}
+% Author biography with author photo.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% Author biography. Author biography. Author biography.
+% \endbio
+
+
+
+\end{document}
+

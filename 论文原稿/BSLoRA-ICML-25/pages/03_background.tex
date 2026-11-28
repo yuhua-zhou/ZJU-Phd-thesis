@@ -1,0 +1,26 @@
+%% --------------------------------- Background and Motivation ---------------------------------
+\section{Background and Motivation}\label{backgounr_and_motivation}
+
+% introduce low rank adaption
+\subsection{Low-Rank Adaptation}\label{low-rank_adaptation}
+LoRA fine-tuning is employed to recover performance with minimal parameter updates. For an LLM consisting of $l$ layers, the weight matrix of each layer $\boldsymbol{W}$ is adjusted using an update matrix $\Delta \boldsymbol{W} \in \mathbb{R}^{m \times n}$. This matrix is factorized into two low-rank matrices, $\boldsymbol{A}$ and $\boldsymbol{B}$, where $\boldsymbol{A} \in \mathbb{R}^{r \times m}$ and $\boldsymbol{B} \in \mathbb{R}^{n \times r}$, with $r$ being a hyperparameter shared by all layers. The effectiveness of fine-tuning is highly dependent on rank selection. In this approach, the original weight matrix $\boldsymbol{W}$ remains frozen, while only $\Delta \boldsymbol{W}$, represented by the product $\boldsymbol{A}\boldsymbol{B}$, is updated. The forward computation can be expressed as:
+\begin{equation}
+f(\boldsymbol{x}) = (\boldsymbol{W} + \Delta \boldsymbol{W}) \boldsymbol{x} = \boldsymbol{W} \boldsymbol{x} + \boldsymbol{BA} \boldsymbol{x} \enskip.
+\end{equation}
+Given that the rank $r$ is typically much smaller than the dimension $d$, the computational cost is significantly reduced from $d^2$ to $2dr$. This optimization can reduce the trainable parameters during the learning process. Typically, the matrix $\boldsymbol{A}$ is initialized by a Gaussian distribution with a small standard deviation, and $\boldsymbol{B}$ is initialized as a zero matrix. Hence, at the beginning of fine-tuning, the model behaves identically to the pre-trained model.
+
+% Our motivation for sharing parameters
+\subsection{Motivation}\label{motivation}
+In large language models (LLMs), parameter redundancy is a common issue. Redundancy commonly occurs within the same transformer block where the attention layer and MLP layer have overlapping functions or learn similar patterns \citep{lin2024MLP}, and the parameters across different blocks where similar feature representations might be learned in multiple layers \citep{li2024vblora}. We also plot the parameter similarity in Figure \ref{fig:motivation}, which shows the high similarity across different modules (details refer to Appendix \ref{appendix:parameter_similarity}). Existing methods aim to address the parameter redundancy through simple parameter sharing techniques \citep{kopiczko2024vera,li2024vblora,song2024share}. However, our preliminary experiments (results shown in Table \ref{tab:motivation} (Individual)) indicate that simple intra-layer or inter-layer sharing may result in some performance degradation. It may need module-specific parameters to learn the local features. Therefore, we consider introducing local parameters combined with shared parameters to fine-tune the LLM. 
+
+Inspired by \citet{wang2023multilora} and \citet{tian2024hydralora}, which identified that decomposing a large LoRA weight into multiple LoRA modules in parallel can enhance the model's adaptability and flexibility.  Therefore, we intend to decomposed the entire set of LoRA parameters  into three smaller LoRA parameter blocks: the first part acts on individual modules, the second part is shared among modules within the same layer, and the third part is shared by all modules. We assign different ranks for each smaller LoRA, the configuration and results are shown in Table \ref{tab:motivation} (Joint). The experimental results indicate that sharing parameters not only reduces the number of parameters but also improves model performance.
+
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{figures/motivation.pdf}
+    \caption{The entropy similarity \citep{lin2024MLP} of LoRA parameters for each module within the same layer (top) and across different layers (bottom). It shows that different modules within the same layer exhibit high entropy similarity, and this high similarity is also present across different layers. This indicates that LoRA parameters have a significant degree of redundancy.}
+    \label{fig:motivation}
+\end{figure}
+
+

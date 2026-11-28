@@ -1,0 +1,20 @@
+% -------------------- Integration with S-LoRA --------------------
+\vspace{-10pt}
+\section{Discussion}
+Recent work on S-LoRA \cite{sheng2024slora} addresses the deployment side of LoRA by keeping a unified GPU buffer for adapter weights, dynamically paging seldom-used adapters from CPU to GPU, and fusing heterogeneous requests into a single batched GEMM. Although orthogonal in scope, S-LoRA and BSLoRA are highly complementary: \textbf{(1) Reduced paging overhead.} BSLoRA removes up to 56\% of the trainable weights through hierarchical sharing. With fewer parameters per adapter, S-LoRA has to move considerably less data across the CPU-GPU boundary, which shortens task-switch latency and allows many more adapters to remain resident on chip. \textbf{(2) Shape-aware batching.} BSLoRA organises its shared components by transformation type—Slice, Gate, or Kronecker. Because each type yields identical weight shapes across tasks, S-LoRA’s scheduler can co-group requests that reuse the same shared tensor and issue a single large GEMM, further improving arithmetic intensity. \textbf{(3) Persistent shared cores.} In BSLoRA the intra-layer and inter-layer matrices are tiny. Under S-LoRA these small cores can remain permanently pinned in GPU memory, while only the larger local blocks are paged to and from CPU. Consequently, the amount of data transferred per context switch is minimised, further reducing end-to-end latency. We believe a unified BSLoRA + S-LoRA serving stack will offer both model-level and system-level efficiency, enabling the simultaneous deployment of thousands of personalised adapters on a single GPU. Implementing and benchmarking this joint design is left for future work.
+
+
+%% --------------------------------- Conclusion ---------------------------------
+\section{Conclusion}
+This paper presents BSLoRA, which enhances the parameter efficiency of LLMs by combining shared intra-layer, inter-layer parameters, and local parameters. This approach reduces the number of trainable parameters while boosting model efficiency. Experiments on various Llama models demonstrate that BSLoRA significantly cuts down parameter usage by 56.40\% and improves average performance by 0.33\% on commonsense reasoning tasks and 2.08\% on MMLU benchmark. BSLoRA reduces redundancy, enhances model adaptability, and offers flexible sharing strategies with potential high-rank benefits.
+
+\section*{Acknowledgements}
+This project is based upon work supported by National Natural Science Foundation of China Grant No. U22A6001, National Key Research and Development Program of China No. 2023YFE0108600, Pioneer" and "Leading Goose" R\&D Program of Zhejiang No.2024SSYS0002.
+
+
+\section*{Impact Statement}
+This paper presents work whose goal is to advance the field of Machine Learning. There are many potential societal consequences of our work, none of which we feel must be specifically highlighted here.
+
+
+
+

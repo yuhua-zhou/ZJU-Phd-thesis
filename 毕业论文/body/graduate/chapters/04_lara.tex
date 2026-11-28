@@ -1,0 +1,168 @@
+\chapter{面向剪枝模型恢复的层级低秩容量分配方法}
+\label{chap:lara}
+
+\section{本章问题：从参数共享到容量分配}
+第\ref{chap:bslora}章证明，低秩适配参数在不同模块和不同Transformer层之间存在可共享信息，因此“每个模块完全独立”的固定资源配置并非必要。但BSLoRA仍需要人工给定$r_{local}$、$r_{intra}$和$r_{inter}$。更一般地，即使不考虑共享结构，标准LoRA通常也给所有层设置相同rank，这等价于假设所有层的适配需求完全一致。对于结构化剪枝后的大语言模型，这一假设尤其不合理：不同层被剪除的结构比例、剩余权重的信息密度以及对最终任务性能的影响差异明显，恢复难度也随之不同。
+
+结构化剪枝能够直接移除神经元、通道、注意力头或整层结构，从而获得真实的计算和显存收益\cite{ma2023llm,xia2023sheared}。然而，剪枝后的模型通常需要额外恢复训练。LLM-Pruner等方法常使用LoRA完成这一阶段\cite{ma2023llm}。若所有层统一使用$r=8$，容易出现两类浪费：对于损伤较轻、低秩结构明显的层，rank过高；对于被剪枝严重或信息密度较高的层，rank又可能不足。因此，本章进一步回答全文第二个核心问题：\textbf{给定有限适配参数预算，不同层应该获得多少低秩容量？}
+
+本章工作基于作者论文LaRA\cite{zhou2026lara}扩展形成。核心思路是将layer-wise rank assignment表述为一个数据驱动的架构搜索与策略优化问题：使用剪枝后的层特征描述“该层当前处于什么状态”，使用Scoring Model近似昂贵的“完整微调--评测”过程，再使用Rank Allocator在预算约束下输出逐层rank配置。相较于训练过程中再动态裁剪rank的AdaLoRA、DyLoRA等方法\cite{zhang2023adaptive,valipour2023dylora}，LaRA的目标是在正式恢复训练开始前给出可直接使用的rank配置。
+
+\section{结构化剪枝与恢复阶段}
+\subsection{LLM-Pruner三阶段流程}
+本章采用LLM-Pruner\cite{ma2023llm}作为基础结构化剪枝框架。整个过程可以分为Discovery、Estimation和Recovery三个阶段。
+
+\textbf{Discovery阶段}首先识别结构依赖组。若神经元$N_j$只有一个输入且其输入来自$N_i$，即
+\begin{equation}
+N_j\in \operatorname{Out}(N_i)\wedge \operatorname{Deg}^{-}(N_j)=1,
+\end{equation}
+则$N_j$依赖于$N_i$。从任意起始结构沿依赖关系递归展开，可得到需要成组删除的耦合参数结构，避免结构化剪枝破坏张量维度一致性。
+
+\textbf{Estimation阶段}评估每个依赖组的重要性。LLM-Pruner基于损失函数的Taylor展开计算权重重要性，典型形式为
+\begin{equation}
+\left|\frac{\partial\mathcal{L}(\mathcal D)}{\partial W_i^k}W_i^k-
+\frac{1}{2}\sum_{j=1}^{N}\left(\frac{\partial\mathcal L(\mathcal D_j)}{\partial W_i^k}W_i^k\right)^2+
+\mathcal O(\|W_i^k\|^3)\right|.
+\end{equation}
+组内权重得分可通过求和、乘积、最大值等方式聚合，并根据目标剪枝率删除低重要性依赖组。
+
+\textbf{Recovery阶段}对剪枝后的模型进行参数高效恢复。已有剪枝工作大量关注前两阶段，而对“恢复资源如何分配”研究相对有限。本章集中研究Recovery阶段：在基础模型结构和剪枝结果已经确定后，如何让有限LoRA参数优先分配到真正需要恢复的层。
+
+\subsection{统一rank的局限}
+在剪枝后的第$l$层，LoRA更新仍可写为
+\begin{equation}
+f_l(x)=(W_l+B_lA_l)x,
+\end{equation}
+其中$r_l=\operatorname{rank}(B_lA_l)$控制该层恢复容量。标准LoRA令$r_1=\cdots=r_L=r$。但剪枝比例、奇异值谱以及层位置不同，会使各层最优$r_l$不同。
+
+AdaLoRA等训练中自适应方法会先分配较高rank，再在训练过程中根据重要性逐步裁剪低秩方向。原论文在50\%剪枝的Llama 1-7B上对AdaLoRA进行分析，图\ref{lara:fig:adalora}展示了两个问题：一是初始高rank带来更大的训练显存和计算开销，随后还需要额外裁剪步骤；二是在该剪枝恢复设置下，最终性能并不稳定优于标准LoRA和随机非均匀rank。由此，本章希望把rank决策前移到恢复训练之前。
+
+\section{问题形式化与LaRA总体框架}
+\subsection{layer-wise rank作为架构搜索}
+设剪枝模型包含$L$个待适配层，候选rank集合为
+\begin{equation}
+\mathcal A=\{2,4,6,8,10,12,14,16\},
+\end{equation}
+一个完整配置记为$r=(r_1,\ldots,r_L)$。目标是在给定参数预算$B$下最大化多个下游任务的恢复性能：
+\begin{equation}
+\max_{r}\;\operatorname{Perf}(r\mid f),\qquad
+\mathrm{s.t.}\;\sum_{l=1}^{L}r_l\le B,
+\end{equation}
+其中$f$表示模型、层和剪枝状态特征。由于搜索空间规模为$|\mathcal A|^L$，逐配置完成LoRA训练并评测不可行。因此LaRA将问题分为两个可学习组件：Scoring Model $\mathcal F(f,r)$负责预测给定配置的性能；Rank Allocator $\mathcal P(f)$负责生成rank配置。图\ref{lara:fig:overview}给出了完整工作流。
+
+\subsection{总体流程}
+LaRA首先使用LLM-Pruner完成依赖发现和结构剪枝，然后逐层提取位置、剪枝率和SVD信息特征。异构特征经过专用Encoder和Feature Fusion后形成统一表示。Rank Allocator将层序列作为输入，为每层输出离散rank。候选配置送入Scoring Model获得低成本性能估计，并结合参数预算形成reward。训练后的Rank Allocator能够针对新的模型/剪枝状态快速采样配置，最终仅对选中的最优配置执行一次正式LoRA恢复训练。
+
+与RankAdaptor\cite{zhou2025rankadaptor}主要对rank组合进行性能建模不同，LaRA显式把模型类型、逐层剪枝率和层信息作为条件，使预测器和分配器能够跨剪枝比例、跨模型结构泛化。
+
+\section{层特征构建与数据集}
+\subsection{SVD信息特征}
+对于第$l$层权重$W_l$，奇异值分解为
+\begin{equation}
+W_l=U_l\Sigma_lV_l^{\top}.
+\end{equation}
+奇异值谱反映权重的内在维度和能量分布：若奇异值快速衰减，说明该层更容易被较低rank近似；若谱分布较平坦，则更多方向携带有效信息，恢复时可能需要更大的rank。LaRA因此将逐层奇异值向量作为$f_{info}$。由于结构化剪枝使不同层权重维度变化，原实现先对奇异值向量零填充或截断到统一hidden dimension，再按位置聚合得到稳定的信息特征。
+
+此外，$f_{prune}$记录逐层剪枝比例，直接描述该层结构损伤；$f_{pos}$编码层位置，用于反映不同深度承担的语义/句法功能差异。最终每层状态为
+\begin{equation}
+f_l=\{f_{info}^{(l)},f_{prune}^{(l)},f_{pos}^{(l)}\}.
+\end{equation}
+在Scoring Model中还额外输入候选$f_{rank}^{(l)}$。
+
+\subsection{rank--performance数据集构建}
+LaRA构建专门数据集$\mathcal D$训练Scoring Model与Rank Allocator。原始数据包含约1000条真实微调记录，覆盖Llama 1-7B和Vicuna-7B，以及20\%、25\%、30\%、50\%四种剪枝设置。每条记录包含模型名称、逐层奇异值信息、逐层剪枝率、rank list和七个下游任务的最终性能。表\ref{lara:tab:dataset}给出了不同模型/剪枝率的样本分布。
+
+为了缓解原始实验数据有限且分布不均的问题，论文使用两类序列级增强：\texttt{swap}随机交换rank list中的两个位置；\texttt{modify}随机修改部分rank值。考虑不同模型/剪枝设置的原始样本数不平衡，采样概率与对应组样本量的倒数相关。最终额外生成10000条训练数据和500条测试数据。后续消融显示，数据增强能降低最终训练损失并使测试损失更稳定。
+
+\section{特征编码与融合}
+LaRA将$f_{info}$、$f_{prune}$、$f_{rank}$和$f_{pos}$编码到统一$d$维空间。Information Encoder对奇异值序列进行自适应平均池化并标准化，得到$E_{info}\in\mathbb R^{1\times d}$；Prune Encoder和Rank Encoder将标量归一化后广播至$d$维；Position Encoder使用Transformer式正弦位置编码生成$E_{pos}$。图\ref{lara:fig:encoders}给出了详细结构。
+
+对$E_{info}$、$E_{prune}$和$E_{rank}$沿特征轴拼接后，使用multi-head self-attention学习不同特征之间的依赖，再经FFN压缩为融合表示$\hat E$；最后叠加位置编码得到每层统一表示。该设计的目的不是简单串联手工特征，而是让模型学习“剪枝幅度--信息密度--rank容量”之间的非线性关系。
+
+\section{Scoring Model：低成本性能代理}
+\subsection{结构与多任务目标}
+直接评估一个rank配置需要完整LoRA恢复训练，是搜索过程的主要成本。LaRA将Scoring Model设计为多目标回归器：LSTM顺序处理各层融合特征，随后通过共享MLP提取公共信息，再由七个独立预测头输出七个评测任务的性能。其平均值可作为候选配置总体score $\Upsilon$。
+
+对第$j$个任务，真实微调性能为$\mathcal G(f,r)_j$，预测值为$\mathcal F(f,r)_j$，训练目标为加权RMSE：
+\begin{equation}
+\mathcal L(\mathcal F)=\sum_{j=1}^{M}w_j\sqrt{\left(\mathcal F(f,r)_j-\mathcal G(f,r)_j\right)^2}_{\mathcal D}.
+\end{equation}
+原论文比较了等权、按均值、按方差和按最大--最小跨度四种权重方案，其中按max--min范围加权取得最快且更稳定的测试损失下降。
+
+\subsection{训练与预测精度}
+Scoring Model隐藏维度设为128，使用Adam、学习率$10^{-3}$训练50 epoch，并使用CosineAnnealingLR和$10^{-4}$的$L_2$正则。图\ref{lara:fig:training_loss}给出了训练/测试损失，图\ref{lara:fig:scoring_performance}给出了预测质量。多数样本的MAE ratio低于3\%，不同任务的平均误差低于5\%；预测排序与真实排序也具有较强相关性，说明代理模型既能估计绝对性能，也能为Rank Allocator提供有意义的相对reward。
+
+\section{Rank Allocator：预算约束下的逐层决策}
+\subsection{策略网络}
+Rank Allocator采用LSTM编码层序列，并对每个层输出候选rank类别。候选rank为$\{2,4,6,8,10,12,14,16\}$。定义预测rank总和$S=\sum_l r_l$，目标预算为$B$，并用
+\begin{equation}
+\mathcal N(x)=\frac{x-r_{min}}{r_{max}-r_{min}}
+\end{equation}
+得到归一化$\hat S$与$\hat B$。Scoring Model输出的性能分数$\Upsilon$与预算偏差共同构成RL reward。
+
+\subsection{预算惩罚与reward}
+LaRA对预算内和超预算配置使用非对称惩罚：
+\begin{equation}
+\Gamma=
+\begin{cases}
+|\hat S-\hat B|, & \hat S\le \hat B,\\
+(1+\hat S-\hat B)^2, & \hat S>\hat B.
+\end{cases}
+\end{equation}
+预算内采用MAE，鼓励尽量利用剩余参数提升性能；超预算采用平方项并增加常数1，使违反预算的配置受到更强惩罚。最终reward为
+\begin{equation}
+\mathcal R=\Upsilon-\lambda\log(1+\Gamma).
+\end{equation}
+策略目标为
+\begin{equation}
+J(\theta)=\mathbb E_{P(a_{1:T};\theta)}[\mathcal R],
+\end{equation}
+通过policy gradient更新。原论文对$\lambda=1.0$至2.0进行消融，在8组模型/剪枝设置中的5组上$\lambda=1.0$取得最高reward，因此将其作为默认值。
+
+\subsection{离线预训练、经验回放与推理采样}
+训练首先利用历史数据进行offline RL预热，使分配器学习已有rank--reward关系；随后不断采样新的rank轨迹，与Scoring Model交互得到reward，并将高价值轨迹写入experience replay buffer。训练batch size为128、Adam学习率$10^{-3}$，初始动作温度为2，训练约30000 epoch。推理阶段在给定预算下采样5000个候选配置，筛除超预算配置后选择预期reward最高者。由于这一阶段只运行很小的Rank Allocator和Scoring Model，而不执行LLM微调，搜索成本显著降低。
+
+\section{实验设置}
+实验使用PyTorch 2.1.2、Transformers 4.41.0、PEFT 0.11.1和CUDA 12.4，主要在80GB A100和32GB V100上运行。训练数据中的主要模型为Llama 1-7B\cite{touvron2023llama}和Vicuna-7B\cite{zheng2024judging}。评测采用BoolQ、PIQA、HellaSwag、WinoGrande、ARC-Easy、ARC-Challenge与OpenBookQA七个常识推理任务。
+
+对比方法覆盖固定rank LoRA、AdaLoRA、LoRA-GA、LoRA-Pro以及其他相关rank配置策略。实验不仅测试数据集中出现过的20\%、25\%、30\%、50\%剪枝率，还专门测试35\%、40\%等未见剪枝率以及未参与训练的模型，以评估泛化能力。
+
+\section{实验结果与分析}
+\subsection{已见模型与剪枝设置}
+表\ref{lara:tab:llama7b}与表\ref{lara:tab:vicuna7b}完整给出Llama 1-7B和Vicuna-7B在不同剪枝率下的零样本恢复结果。总体上，LaRA生成的layer-wise rank在多数设置中获得最高或次高平均性能，同时可训练参数少于固定$r=8$的LoRA及部分训练中自适应方法。结果说明，非均匀rank并非只是在相同总参数量下重新排列，而是确实能够将容量优先分配给恢复收益更高的层。
+
+\subsection{未见剪枝率泛化}
+表\ref{lara:tab:unseen_pruning}考察35\%和40\%等训练数据中未出现的剪枝率。LaRA无需重新训练分配器即可直接根据新的$f_{prune}$和$f_{info}$生成配置，并在多个设置上取得最高平均准确率。例如Llama-7B 40\%剪枝时，LaRA使用约11.00M可训练参数取得53.16的平均准确率，高于多种对比方案。这表明条件化层特征能够支持剪枝比例之间的插值泛化。
+
+\subsection{未见模型泛化}
+表\ref{lara:tab:unseen_model}进一步测试训练数据中未包含的模型。虽然不同模型的层结构和奇异值分布发生变化，统一特征编码仍能够为Rank Allocator提供可比较的状态表示。该实验是LaRA相较于只针对固定模型搜索rank的重要差别：其目标不是寻找某个模型的一次性rank list，而是学习“结构状态到容量配置”的映射。
+
+\subsection{rank分布可视化}
+图\ref{lara:fig:heatmap}可视化不同模型和剪枝率下的最优rank。不同层并未形成简单的单调模式，也不是“剪得越多rank越大”的线性规则，而是随层位置、局部信息密度和剪枝状态共同变化。这再次验证全文所强调的资源非均匀性：layer-wise适配需求具有复杂结构，难以由一个统一rank或单一手工指标充分描述。
+
+\subsection{效率分析}
+LaRA在标准LoRA恢复训练之外只增加两个部署前步骤：Layer Profiling和Rank Sampling。表\ref{lara:tab:efficiency_analysis}显示，各模型profiling平均约912.47秒，Rank Allocator采样约31秒。Scoring Model和Rank Allocator的一次性训练成本分别约1076.55秒和1213.78秒，总计约2200秒；训练完成后可复用于多个模型与剪枝配置。相比需要在完整恢复训练过程中持续计算重要性并裁剪rank的方案，这一开销更容易摊销。
+
+\section{消融实验}
+\subsection{reward惩罚系数}
+预算惩罚系数$\lambda$控制性能与参数约束之间的平衡。$\lambda$过小可能偏好更高rank，过大则可能牺牲性能来严格追求预算。表\ref{lara:tab:ablation}给出不同$\lambda$结果，最终采用$\lambda=1.0$。
+
+\subsection{多指标损失权重与数据增强}
+图\ref{lara:fig:ablation_performance}比较Scoring Model的四种多任务加权方式，按指标max--min范围加权收敛更快且测试损失最低。与此相邻的数据增强实验表明，\texttt{swap}/\texttt{modify}增强可使最终训练损失更低、测试曲线更稳定，说明增强后的rank组合并未简单制造噪声。
+
+\subsection{层特征贡献}
+表\ref{lara:tab:ablation_features}分别使用$f_{info}$、$f_{pos}$、$f_{prune}$及其组合。Scoring Model中$f_{info}$是最强单特征，$f_{info}+f_{pos}$是最强双特征；Rank Allocator中$f_{pos}$单独表现最好，$f_{info}+f_{prune}$是较强双特征；三者全部使用时两个模型均取得最低loss。这说明三个特征从不同角度描述恢复难度，具有互补性。
+
+\section{与BSLoRA的关系及本章定位}
+BSLoRA解决的是\textbf{parameter sharing}：哪些低秩方向可以被多个模块共同使用；LaRA解决的是\textbf{capacity allocation}：在总预算约束下，每个层应该拥有多少rank。前者重构参数的所有权与作用域，后者重构参数数量的空间分布。二者共同否定“所有模块都应独立、所有层都应等容量”的静态假设。
+
+同时，本章的rank配置仍然在推理前确定。一旦LaRA给出$r_1,\ldots,r_L$并完成恢复训练，每个token在推理时仍会执行相同的计算图。因此，适配资源的非均匀性已经得到处理，但\textbf{运行时计算需求的动态性}尚未利用。第\ref{chap:deputy}章将决策粒度从“每层一次”进一步推进到“每个token、每个模块一次”。
+
+\section{原论文完整图表与补充实验}
+\label{sec:lara_original_materials}
+本节保留LaRA原始Overleaf项目中全部有效图表，包括AdaLoRA动机实验、LaRA工作流、数据分布、Encoder/Feature Fusion、Scoring Model预测分析、训练曲线、主结果、未见剪枝率/模型泛化、rank热力图、效率分析与消融实验。数值和矢量图均直接来自作者原始项目，避免二次录入造成误差；后续定稿时可统一改为中文图题和博士论文配色。
+
+\input{body/graduate/materials/lara_floats}
+
+\section{本章小结}
+本章针对结构化剪枝后不同层恢复需求差异显著的问题，提出LaRA层级低秩容量分配框架。方法以SVD信息、剪枝率和层位置描述结构状态，使用Scoring Model学习rank配置到任务性能的映射，并通过基于policy gradient的Rank Allocator在参数预算下生成layer-wise rank。实验覆盖已见/未见剪枝率、已见/未见模型、效率和多类消融，验证了“适配容量应按层状态非均匀分配”的观点。至此，论文从第\ref{chap:bslora}章的\textbf{共享}进一步推进到本章的\textbf{分配}；下一章将研究推理阶段资源的在线\textbf{选择}。

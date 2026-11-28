@@ -1,0 +1,271 @@
+% Auto-migrated figures/tables/algorithms from the original Overleaf project.
+% Captions are retained close to the paper version in this first full-content migration.
+
+% ---- deputy source 01_intro.tex, block 01 (figure) ----
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/deputy/teaser.pdf}
+    \caption[完整计算、跳过与低秩替代对比]{(a) Vanilla model executes full computation; (b) Skip-based model selectively skips some computation; (c) Deputy selectively light-weight computation.}
+    \label{deputy:fig:teaser}
+\end{figure}
+
+% ---- deputy source 01_intro.tex, block 02 (figure*) ----
+\begin{figure}[!t]
+\centering
+\begin{subfigure}[b]{0.32\textwidth}
+    \includegraphics[width=\textwidth]{body/graduate/figures/deputy/weight_svd_line.pdf}
+    \caption[低秩替代的奇异值与性能动机]{Normalized average singular values}
+    \label{deputy:fig:weight_svd_line}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\textwidth}
+    \includegraphics[width=\textwidth]{body/graduate/figures/deputy/layer_ac_similarity.pdf}
+    \caption[低秩替代的层输出相似度]{Cosine similarity (low-rank)}
+    \label{deputy:fig:layer_ac_similarity}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\textwidth}
+    \includegraphics[width=\textwidth]{body/graduate/figures/deputy/layer_ppl_bar.pdf}
+    \caption[不同层组低秩替代与跳过的PPL比较]{PPL under different layer groups.}
+    \label{deputy:fig:layer_ppl_bar}
+\end{subfigure}
+\caption[低秩替代的奇异值、表示相似度与PPL分析]{Left: Normalized average singular values. Middle: Cosine similarity (low-rank). Right: PPL performance under skip/low-rank execution on layer groups.}
+\end{figure}
+
+% ---- deputy source 03_background.tex, block 03 (figure*) ----
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/deputy/overview.pdf}
+    \caption[Deputy总体框架]{Overview of Deputy: Two individual decision modules decide the execution branch for attention and FFN layers. The low-rank execution branch introduces an additional low-rank matrix, initialized by the up-projection of LoRA with the pretrained weight using the LSE method, to down-projection the hidden states and generate the output combined with the LoRA weights.}
+    \label{deputy:fig:overview}
+\end{figure}
+
+% ---- deputy source 04_method.tex, block 04 (table*) ----
+\begin{table}[!ht]
+\centering
+\resizebox{1.0\textwidth}{!}{
+\begin{tabular}{@{}c|cc|cc|cc|cc|cc@{}}
+\toprule
+Dataset & \multicolumn{2}{c|}{Shortened (rm=11)} & \multicolumn{2}{c|}{Adainfer (svm)} & \multicolumn{2}{c|}{MoD} & \multicolumn{2}{c|}{D-LLM} & \multicolumn{2}{c}{Deputy} \\
+
+\midrule
+\multicolumn{11}{c}{\textit{Accuracy Tasks}} \\
+\midrule
+
+Com. Sen. & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ \\
+\midrule
+OBQA & \cellcolor{grey}30.80 & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\textbf{35.00} & \cellcolor{lightgreen}1666.62 (0.98)  & \cellcolor{lightgreen} 25.60 & \cellcolor{lightgreen}\underline{1102.65 (0.65)} & \cellcolor{lightgreen}29.60 & \cellcolor{lightgreen}1549.59 (0.91) & \cellcolor{skyblue}\underline{32.80} & \cellcolor{skyblue}\textbf{1007.72 (0.59)} \\
+PIQA & \cellcolor{grey}58.38 & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\underline{62.13} & \cellcolor{lightgreen} 1512.51 (0.89) & \cellcolor{lightgreen}55.11 & \cellcolor{lightgreen}\underline{1056.08 (0.62)} & \cellcolor{lightgreen}58.81 & \cellcolor{lightgreen}1547.15 (0.91) & \cellcolor{skyblue}\textbf{68.61} & \cellcolor{skyblue}\textbf{1020.93 (0.60)} \\
+BoolQ & \cellcolor{grey}62.60 & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\textbf{72.78} & \cellcolor{lightgreen}1404.38 (0.83) & \cellcolor{lightgreen}50.43 & \cellcolor{lightgreen}\textbf{977.07 (0.58)} & \cellcolor{lightgreen}61.28 & \cellcolor{lightgreen}1536.40 (0.91) & \cellcolor{skyblue}\underline{71.01} & \cellcolor{skyblue}\underline{1079.90 (0.64)} \\
+SIQA & \cellcolor{grey}39.51 & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\underline{39.76} & \cellcolor{lightgreen}1683.91 (0.99) & \cellcolor{lightgreen}35.98 & \cellcolor{lightgreen}\underline{1076.07 (0.63)} & \cellcolor{lightgreen}35.67 & \cellcolor{lightgreen}1549.07 (0.91) & \cellcolor{skyblue}\textbf{42.86} & \cellcolor{skyblue}\textbf{1016.06 (0.60)} \\
+Hellaswag & \cellcolor{grey}\underline{48.20} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}43.00 & \cellcolor{lightgreen}1413.77 (0.83) & \cellcolor{lightgreen}29.82 & \cellcolor{lightgreen}\textbf{975.18 (0.57)}  & \cellcolor{lightgreen}31.97 & \cellcolor{skyblue}1533.95 (0.90) & \cellcolor{skyblue}\textbf{54.37} & \cellcolor{lightgreen}\underline{1090.04} (0.64) \\
+ARC-E & \cellcolor{grey}41.79 & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\textbf{52.99} & \cellcolor{lightgreen}1636.93 (0.96) & \cellcolor{lightgreen}28.79 & \cellcolor{lightgreen}\underline{1056.36 (0.62)} & \cellcolor{lightgreen}33.63 & \cellcolor{lightgreen}1548.73 (0.91) & \cellcolor{skyblue}\underline{52.40} & \cellcolor{skyblue}\textbf{1021.93 (0.60)} \\
+ARC-C & \cellcolor{grey}\underline{33.62} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\textbf{34.98} & \cellcolor{lightgreen}1609.28 (0.95) & \cellcolor{lightgreen}26.96 & \cellcolor{lightgreen}\underline{1034.14 (0.61)} & \cellcolor{lightgreen}27.56 & \cellcolor{lightgreen}1547.68 (0.91) & \cellcolor{skyblue}31.66 & \cellcolor{skyblue}\textbf{1029.25 (0.61)} \\
+Winogrande & \cellcolor{grey}57.14 & \cellcolor{grey}\underline{1121.52 (0.66)} & \cellcolor{lightgreen}\underline{57.62} & \cellcolor{lightgreen}1508.90 (0.89) & \cellcolor{lightgreen}47.67 & \cellcolor{lightgreen}1123.03 (0.66) & \cellcolor{lightgreen}50.43 & \cellcolor{lightgreen}1550.91 (0.91) & \cellcolor{skyblue}\textbf{61.80} & \cellcolor{skyblue}\textbf{993.39 (0.59)} \\
+
+\midrule
+Math & Acc. $\uparrow$ & FLOPs $\downarrow$ & Acc. $\uparrow$ & FLOPs $\downarrow$ & Acc. $\uparrow$ & FLOPs $\downarrow$ & Acc. $\uparrow$ & FLOPs $\downarrow$ & Acc. $\uparrow$ & FLOPs $\downarrow$ \\
+\midrule
+GSM8K & \cellcolor{grey}\textbf{2.27} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}1.29 & \cellcolor{lightgreen}1460.25 (0.86) & \cellcolor{lightgreen}0.00 & \cellcolor{lightgreen}\textbf{979.40 (0.58)}& \cellcolor{lightgreen}0.68 & \cellcolor{lightgreen}1531.00 (0.90) & \cellcolor{skyblue}\underline{2.05} & \cellcolor{skyblue}\underline{1074.26 (0.63)} \\
+
+\midrule
+Other Tasks & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ \\
+\midrule
+MedQA & \cellcolor{grey}\textbf{32.91} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\underline{28.99} & \cellcolor{lightgreen}1491.28 (0.88) & \cellcolor{lightgreen}25.61 & \cellcolor{lightgreen}\textbf{969.37 (0.57)} & \cellcolor{lightgreen}26.32 & \cellcolor{lightgreen}1533.83 (0.90) & \cellcolor{skyblue}28.44 & \cellcolor{skyblue}\underline{1100.97 (0.65)} \\
+COPA & \cellcolor{grey}\underline{66.00} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}59.00 & \cellcolor{lightgreen}1539.79 (0.91) & \cellcolor{lightgreen}63.00 & \cellcolor{lightgreen}\underline{1096.94 (0.65)} & \cellcolor{lightgreen}58.00 & \cellcolor{lightgreen}1544.57.83 (91) & \cellcolor{skyblue}\textbf{75.00} & \cellcolor{skyblue}\textbf{1086.10 (0.64)} \\
+LogiQA & \cellcolor{grey}\textbf{29.65} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}26.27 & \cellcolor{lightgreen}1375.91 (0.81) & \cellcolor{lightgreen}25.19 & \cellcolor{lightgreen}\textbf{969.28 (0.57)} & \cellcolor{lightgreen}25.35 & \cellcolor{lightgreen}1545.84 (0.91) & \cellcolor{skyblue}\textbf{28.73} & \cellcolor{skyblue}\underline{1099.77 (0.65)} \\
+CoQA & \cellcolor{grey}\underline{44.43} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}42.45 & \cellcolor{lightgreen}1453.36 (0.86) & \cellcolor{lightgreen}2.18 & \cellcolor{lightgreen}\textbf{969.45 (0.57)} & \cellcolor{lightgreen}0.55 & \cellcolor{lightgreen}1533.83 (0.90) & \cellcolor{skyblue}\textbf{44.53} & \cellcolor{skyblue}\textbf{1102.64 (0.65)} \\
+
+\midrule
+Avg.& \cellcolor{grey}42.10 & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\underline{42.79} & \cellcolor{lightgreen}1519.75 (0.89) & \cellcolor{lightgreen}32.03 & \cellcolor{lightgreen}\textbf{1029.54 (0.61)} & \cellcolor{lightgreen}33.83 & \cellcolor{lightgreen}1542.51 (0.91) & \cellcolor{skyblue}\textbf{45.70} & \cellcolor{skyblue}\underline{1055.61 (0.62)} \\
+
+\midrule
+\multicolumn{11}{c}{\textit{PPL Tasks}} \\
+\midrule
+
+Text & PPL $\downarrow$ & FLOPs$\downarrow$ & PPL $\downarrow$ & FLOPs$\downarrow$ & PPL $\downarrow$ & FLOPs$\downarrow$ & PPL $\downarrow$ & FLOPs$\downarrow$ & PPL $\downarrow$ & FLOPs$\downarrow$ \\
+\midrule
+Wikitext2 & \cellcolor{grey}\underline{93.36} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}126.10 & \cellcolor{lightgreen}1459.17 (0.86) & \cellcolor{lightgreen}1171.11 & \cellcolor{lightgreen}\textbf{969.43 (0.57)} & \cellcolor{lightgreen}253.17 & \cellcolor{lightgreen}\underline{1549.07 (0.91)} & \cellcolor{skyblue}\textbf{43.55} & \cellcolor{skyblue}\underline{1102.96 (0.65)} \\
+PTB & \cellcolor{grey}\textbf{109.02} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}315.87 & \cellcolor{lightgreen}1454.54 (0.86) & \cellcolor{lightgreen}4931.32 & \cellcolor{lightgreen}\textbf{972.14 (0.57)} & \cellcolor{lightgreen}340.22 & \cellcolor{lightgreen}1541.00 (0.91) & \cellcolor{skyblue}\underline{297.39} & \cellcolor{skyblue}\underline{1069.37 (0.63)} \\
+
+\bottomrule
+\end{tabular}}
+\caption[Deputy主结果：准确率、PPL与FLOPs]{Results of Zero-shot performance and PPL on Llama 2-7B in Deputy and baselines on various benchmarks. We report the accuracy and average FLOPs. \textbf{Boldface} indicates the best performance, and the \underline{underline} refers to the sub-optimal performance.}
+\label{deputy:tab:llama7b}
+\end{table}
+
+% ---- deputy source 04_method.tex, block 05 (figure) ----
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/deputy/lora_cache.pdf}
+    \caption[Hybrid KV Cache设计]{Hybrid KV Cache design: stores the full cache from the full-parameter execution branch and the low-rank cache from the low-rank execution branch. The low-rank cache is reconstructed into a full cache during inference.}
+    \label{deputy:fig:lora_cache}
+\end{figure}
+
+% ---- deputy source 05_experiments.tex, block 06 (figure) ----
+\begin{figure}[htb]
+\centering
+\begin{minipage}{0.5\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/deputy/rank_selection_result.pdf}
+    \caption[不同低秩rank的性能分析]{Performance across different rank selections.}
+    \label{deputy:fig:rank_selection}
+\end{minipage}
+
+\begin{minipage}{0.5\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/deputy/model_scale_result.pdf}
+    \caption[Deputy在不同模型规模上的结果]{Performance across different model scales.}
+    \label{deputy:fig:model_scale}
+\end{minipage}
+\end{figure}
+
+% ---- deputy source 05_experiments.tex, block 07 (figure) ----
+\begin{figure}[htb]
+\centering
+\begin{minipage}[h]{0.5\textwidth}
+    \includegraphics[width=\textwidth]{body/graduate/figures/deputy/cache_result_avg_storage.pdf}
+    \caption[Hybrid KV Cache平均存储开销]{Storage overhead of hybrid KV cache strategy.}
+    \label{deputy:fig:cache_result_avg_storage}
+\end{minipage}
+\end{figure}
+
+% ---- deputy source 05_experiments.tex, block 08 (figure*) ----
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{body/graduate/figures/deputy/ablation_factors.pdf}
+\caption[执行分支比例消融]{Ablation study on Common Sense Reasoning and MMLU tasks, and the PPL  under different acceleration factor settings.}
+\label{deputy:fig:ablation_factors}
+\end{figure}
+
+% ---- deputy source 05_experiments.tex, block 09 (table) ----
+\begin{table}[htb]
+\centering
+\resizebox{0.5\textwidth}{!}{
+\begin{tabular}{c|ccccccc}
+    \toprule
+    $\lambda$               & 0.1   & 0.5   & 1.0   & 2.0   & 5.0   & 10.0 \\
+     \midrule
+     Com. Sens. $\uparrow$ & 35.40 & 35.53 & 36.54 & 36.96 & \textbf{38.71} & \underline{38.63} \\
+     MMLU $\uparrow$        & \textbf{24.69} & 24.10 & 22.95 & 23.75 & \underline{24.22} & 23.82 \\
+     \bottomrule
+\end{tabular}}
+\caption[成本损失权重消融]{Com. Sen. and MMLU performance under different $\lambda$ settings.}
+\label{deputy:tab:ablation_lambda}
+\end{table}
+
+% ---- deputy source 05_experiments.tex, block 10 (table) ----
+\begin{table}[htb]
+\centering
+\resizebox{0.48\textwidth}{!}{
+\begin{tabular}{l|ccc}
+    \toprule
+    Method   & Best Loss $\downarrow$ & Com. Sens. $\uparrow$ & MMLU $\uparrow$ \\
+     \midrule
+     $\textbf{C}_{up}$    & 3.23 & 38.41 & 22.77  \\
+     $\textbf{C}_{down}$  & \textbf{2.87} & \textbf{38.63} & \textbf{23.82} \\
+     \bottomrule
+\end{tabular}}
+\caption[低秩近似方式消融]{The performance comparison between different low-rank approximation designs.}
+\label{deputy:tab:ablation_approximation}
+\end{table}
+
+% ---- deputy source appendix.tex, block 11 (table) ----
+\begin{table}[ht]
+\centering
+\resizebox{0.5\textwidth}{!}{
+\begin{tabular}{l|c|rr|rr}
+\toprule
+\multirow{2}{*}{Method} & \multirow{2}{*}{Rank} & \multicolumn{2}{c}{Llama3.2-1B} & \multicolumn{2}{c}{Llama2-7B} \\
+\cmidrule(lr){3-4} \cmidrule(lr){5-6}
+ & & Time (s) & L2 Norm. & Time (s) & L2 Norm. \\
+\midrule
+SVD   & 8  & 127.2464 & 51.0261 & 1339.2912 & 98.2881 \\
+RSVD  & 8  & 1.7750    & 51.9624 & 12.4437   & 99.4124 \\
+LSE    & 8  & 4.9447   & 52.4378 & 26.9648   & 99.8048 \\
+\midrule
+SVD   & 16 & 130.3211 & 50.2135 & 1325.8284 & 97.3657 \\
+RSVD  & 16 & 3.9565   & 51.4564 & 17.0903   & 98.9753 \\
+LSE    & 16 & 6.7804   & 52.3236 & 40.4506   & 99.7291 \\
+\midrule
+SVD   & 32 & 131.8951 & 48.8511 & 1328.9537 & 95.8690 \\
+RSVD  & 32 & 12.4437  & 50.5329 & 32.6724   & 98.1833 \\
+LSE    & 32 & 12.1155  & 52.0943 & 78.6971   & 99.5780 \\
+\bottomrule
+\end{tabular}}
+\caption[低秩初始化与重建误差分析]{Low-rank Approximation Method Performance Comparison}
+\label{deputy:tab:svd_result}
+\end{table}
+
+% ---- deputy source appendix.tex, block 12 (figure*) ----
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/deputy/simple_instance_heatmap.pdf}
+    \caption[单样本词元级动态路由可视化]{Token-level routing decisions for the illustrative arithmetic query. (a) Attention layers and (b) FFN layers are visualized as $32\times\lvert\text{tokens}\rvert$ heatmaps,
+  where each cell encodes the execution mode chosen by our router.}
+    \label{deputy:fig:simple_instance_heatmap}
+\end{figure}
+
+% ---- deputy source appendix.tex, block 13 (figure*) ----
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/deputy/task_ratio_stack_bar.pdf}
+    \caption[不同任务的执行分支比例]{Task decision ratio across layers. (Up): Average decisions on attention layers; (bottom) Average decisions on ffn layers.}
+    \label{deputy:fig:task_ratio_stack_bar}
+\end{figure}
+
+% ---- deputy source appendix.tex, block 14 (figure) ----
+\begin{figure}[htb]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/deputy/train_loss_curves.pdf}
+    \caption[不同初始化方式的训练损失]{Training loss curve under different initialization methods.}
+    \label{deputy:fig:train_loss_line}
+\end{figure}
+
+% ---- deputy source appendix.tex, block 15 (table) ----
+\begin{table}[h]
+\centering
+\resizebox{0.5\textwidth}{!}{
+\begin{tabular}{c|c|c|c}
+\toprule
+Domain Ratio & Avg. Acc. $\uparrow$ & Avg. PPL $\downarrow$ & Avg. FLOPs $\downarrow$ \\
+\midrule
+$\ge$ 0.6 & 44.00 & \textbf{118.67} & 1102.31 \\
+$\ge$ 0.7 & 44.21 & \underline{122.38} & 1100.06 \\ 
+$\ge$ 0.8 & \underline{44.32} & 139.35 & 1098.68 \\ 
+$\ge$ 0.9 & 44.31 & 144.40 & \underline{1095.96} \\ 
+\midrule
+Adaptive & \textbf{44.58} &  170.47 & \textbf{1050.57} \\
+\bottomrule
+\end{tabular}}
+\caption[Domain Decision阈值消融]{Ablation study on the domain ratio threshold for layer-wise decision unification.}
+\label{deputy:tab:ablation_domain_ratio}
+\end{table}
+
+% ---- deputy source appendix.tex, block 16 (table) ----
+\begin{table}[t]
+\centering
+\caption[A100实测解码吞吐]{Decoding throughput (tokens/s, higher is better) measured on an A100 GPU.}
+\label{deputy:tab:throughput_a100}
+\begin{tabular}{l|cc}
+\toprule
+\textbf{Method} & \textbf{Alpaca} & \textbf{SAMSum} \\
+\midrule
+LoRA ($r{=}8$) & 1573.00 & 4598.91 \\
+\midrule
+AdaInfer       & 1010.78 & 2277.38 \\
+MoD            & 1290.79 & 3700.67 \\
+D-LLM          &  587.50 & 1745.43 \\
+Deputy         & 1010.47 & 2953.28 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ---- deputy source appendix.tex, block 17 (figure*) ----
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/deputy/token_importance.pdf}
+    \caption[不同层的词元表示冗余分析]{Token similarity across layers.}
+    \label{deputy:fig:token_importance}
+\end{figure}
+

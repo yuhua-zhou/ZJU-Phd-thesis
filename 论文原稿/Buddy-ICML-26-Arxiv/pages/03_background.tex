@@ -1,0 +1,62 @@
+
+%% --------------------------------- Background and Motivation ---------------------------------
+\section{Background and Motivation}\label{backgounr_and_motivation}
+
+%% --------------------------------- Background ---------------------------------
+\subsection{Background}
+\paragraph{Layer Skipping. }\label{sec:layer_skipping}
+Dynamic depth reduction accelerates inference by conditionally bypassing Transformer blocks while preserving residual alignment. Let $\mathcal{M}\in\{0,1\}^{L}$ be a binary skipping mask, where $\mathcal{M}_\ell=1$ means ``execute'' and $\mathcal{M}_\ell=0$ means ``skip.'' With hidden states $\{\mathcal{H}_\ell\}_{\ell=0}^{L}$ (and $\mathcal{H}_0$ the input to the stack), the residual update is: 
+\begin{equation}
+\mathcal{H}_\ell =
+\begin{cases}
+\mathcal{F}_{\ell}(\mathcal{H}_{\ell-1}) + \mathcal{H}_{\ell-1}, & \text{if } \mathcal{M}_{\ell}=1,\\[2pt]
+\mathcal{H}_{\ell-1}, & \text{if } \mathcal{M}_{\ell}=0.
+\end{cases}
+\end{equation}
+
+
+%% --------------------------------- Motivation ---------------------------------
+\subsection{Motivation}
+
+% --------------- input adaptive ---------------
+\begin{observation}{}{observation_1}
+The importance of Transformer layers is \emph{input-dependent}; different inputs induce different importance distributions across layers.
+\end{observation}
+
+\paragraph{\textbf{Input-Adaptive. }}
+We compute per-layer importance of Llama2-7B on WikiText-2 \citep{merity2017pointer} using the $\Delta\mathrm{PPL}$ score and, for each input, sort layers to obtain a \emph{remove order} (layers ranked earlier are less important and thus more removable). As illustrated in \Cref{fig:observation_1_2}, the resulting rank distributions vary markedly across inputs. For example, the average importance of layer 10 is 15th, while the importance range is relatively large (from 0th to 26th), and the importance distribution is not concentrated, indicating strong input dependence. This variability implies that the importance estimated once on a small validation set (static pruning) cannot accommodate diverse inputs; instead, pruning decisions should be made dynamically to adapt to different inputs.
+
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/layer_rank_violin_wikitext2_ppl.pdf}
+\caption{
+Input-dependent layer importance ranking distributions across different inputs on the WikiText-2 datasets. The chart shows how layer rankings vary significantly across inputs, suggesting the need for dynamic pruning decisions. % ppl
+}
+\label{fig:observation_1_2}
+\end{figure}
+
+
+
+
+% --------------- decode adaptive ---------------
+\begin{observation}{}{observation_2}
+The importance distribution \emph{evolves during decoding}; as generation proceeds, the relative utility of layers changes with the growing context.
+\end{observation}
+
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/layer_rank_heatmap_wikitext2.pdf}
+\caption{
+Evolution of layer importance ranking shifts with context length on the WikiText-2 dataset during autoregressive decoding. The heatmap illustrates how layer importance (e.g., layer 14) fluctuates throughout the decoding process.
+% highlighting the need for decode-adaptive pruning strategies. 
+}
+\label{fig:observation_2}
+\end{figure}    
+
+\paragraph{\textbf{Decode-Adaptive. }}
+To emulate different stages of autoregressive generation, we vary the context length from $256$ to $512$ and recompute layer importance. \Cref{fig:observation_2} shows that as context length increases, the per-layer ranking of Llama2-7B shifts substantially. For example, the importance of the 14th layer of the model is relatively important at the beginning, then becomes unimportant, and then becomes important again during the decoding process. Hence, a routing path fixed at prefill is insufficient; pruning must adapt throughout decoding as new tokens extend the context.
+
+Based on the above two observations, we propose a dynamic layer execution method that can adapt to different inputs and select different layers for execution, while also dynamically modifying the inference path during the inference process.
+

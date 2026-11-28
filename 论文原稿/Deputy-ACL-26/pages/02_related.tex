@@ -1,0 +1,26 @@
+\section{Related Work}\label{related_work}
+
+% model compression
+\subsection{Model Compression for LLM}\label{model_compression_of_llm}
+Model compression for LLMs aims to reduce model size and computational demands \citep{zhou2026lara}. Current \textit{static} methods permanently alter the model's structure or weights, including pruning, which removes redundant weights \citep{frantar2023sparsegpt,sun2023simple} or entire structures \citep{xia2023sheared,ma2023llm}; quantization, which reduces numerical precision \citep{yang2023dynamic,yao2024exploring}; and knowledge distillation, where a smaller student model learns from a larger teacher \citep{wang2023self,li2024explanations}. Low-rank factorization is another popular approach that decomposes large weight matrices into smaller low-rank matrices, so that improve computational efficiency \citep{lv2023lightformer,hsu2022language}.
+
+% 介绍现有方法会永久改变模型，使得其容量减少，可能无法适应不同任务，和性能降低
+However, these static approaches fundamentally modify the original model, which would limit their capacity for different tasks, leading to some performance and flexibility degradation. Deputy diverges from this paradigm by performing dynamic computation for different input tokens. 
+
+
+
+% Conditional Computation for LLM
+\subsection{Conditional Computation for LLM}\label{conditioanl_computation_of_llm}
+% 先介绍结构层面的动态推理，再介绍token-level的动态推理
+Conditional computation offers a more flexible alternative by adapting its computational graph based on inputs, thus enabling a superior trade-off between performance and efficiency \citep{han2022dynamic,li2021dynamicdual}. 
+
+Recently, some works focus on dynamically selecting/skipping some module weights (e.g., heads, channels, experts, or layers) based on the inputs \citep{cai2024surveymixtureexperts,liu2023dejavu}. Another research attempt proposes the token-level compression techniques \citep{elbayad2020depth,liu2021faster}, which skip some redundant tokens to reduce computation \citep{elbayad2020depth,liu2021faster}. The token-level compression includes \textit{early-exit} technique \citep{fan2024notall,elhoushi2024layerskip} that enables the LLMs to output from a mid-level layer while omitting subsequent layers, and \textit{token-dropping} methods \citep{raposo2024mixture}, which utilize a router or decision module to determine whether to drop some tokens individually. Nevertheless, these methods encounter challenges regarding the Key-Value (KV) cache issue. Some attempt to share or reconstruct the caches from adjacent layers \citep{liu2023dejavu} or discard them \citep{jiang2024dllm}, both risking the loss of vital contextual information. A different line of work circumvents this issue by only skipping FFN blocks \citep{peroni2024skip,jaiswal2024ffnskipllm}, but it limits the potential efficiency gains for skipping the computation of attention. 
+
+This work focuses on dynamic token skipping and adjusts the model structure via introducing additonal computation path to provide a more holistic conditional computation framework, to dynamically skip computation of \textit{both} FFN and attention blocks, while handling the KV cache issue.
+
+
+% Recently, some works have explored the possibility of adaptively skipping redundant layers to achieve conditional computation \citep{elbayad2020depth,liu2021faster}. The \textit{early-exit} technique \citep{fan2024notall,elhoushi2024layerskip} was proposed, enabling the LLMs to output from a mid-level layer while omitting subsequent layers to reduce computational costs. However, higher-level layers capture the more global information and often contribute more significantly to model performance \citep{kim2024shortened}, and skipping them would degrade accuracy. To tackle this limitation, recent works focus on \textit{layer-skipping} methods \citep{raposo2024mixture}, which utilize a router or decision module to determine whether to skip some layers individually. 
+
+
+% Nevertheless, both \textit{early-exit} and \textit{layer-skipping} encounter challenges regarding the Key-Value (KV) cache issue. Some attempt to share or reconstruct the cache from adjacent layers \citep{liu2023dejavu}, while others discard it for skipped tokens \citep{jiang2024dllm}, both risking the loss of vital contextual information. A different line of work circumvents this issue by only skipping FFN blocks, leaving the attention blocks and their associated KV cache untouched \citep{peroni2024skip,jaiswal2024ffnskipllm}. 
+% However, this significantly limits the potential efficiency gains, as it fails to address the quadratic complexity of the attention mechanism. We propose a more holistic conditional computation framework to dynamically skip \textit{both} FFN and attention blocks, while handling the KV cache issue.

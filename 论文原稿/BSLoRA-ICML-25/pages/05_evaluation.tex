@@ -1,0 +1,249 @@
+%% --------------------------------- Experiments ---------------------------------
+\vspace{-3pt}
+\section{Experiments}
+
+\begin{table*}[t]
+\vspace{-5pt}
+\centering
+\caption{Results of Zero-shot performance on Llama 1-7B, Llama 3-8B, and Llama 1-13B in BSLoRA and baselines on Commonsense Reasoning benchmark. We report the number of trainable parameters (\# params) and the corresponding ratio for each method. 
+}
+\label{tab:commonsense_reasoing_7b}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{cl|R{1.3cm}c|ccccccccc}
+    \toprule
+     & Methods & \# params & ratio & OBQA & ARC-c & HellaSwag & ARC-e & PIQA & WinoG. & BoolQ & SIQA & Avg. \\
+
+    \midrule
+     \multirow{6}{*}{\rotatebox{90}{Llama 1-7B}} 
+     & LoRA$_{r=8}$      & 14.02M & 0.21\%  & 44.80 & 47.10 & 77.35 & 76.47 & \underline{80.25} & 69.77 & 77.98 & 48.21 & 65.24 \\
+     & VeRA$_{r=64}$     & 0.89M  & 0.01\%  & 44.60 & 44.80 & 76.47 & 75.88 & 79.27 & \underline{70.24} & 75.14 & 46.37 & 64.09 \\
+     & VB-LoRA$_{r=4}$   & 2.49M  & 0.04\%  & \underline{46.00} & 47.35 & 77.28 & 77.44 & 79.98 & \textbf{70.48} & 76.79 & 48.77 & 65.51 \\
+     & ShareLoRA$_{r=8}$ & 7.23M  & 0.11\%  & 44.40 & \underline{47.53} & \textbf{77.49} & 77.36 & 80.03 & \textbf{70.48} & 78.04 & 48.06 & 65.42 \\
+     & Tied-LoRA$_{r=8}$ & 0.44M  & 0.01\%  & 44.40 & 44.88 & 76.19 & 75.25 & 79.22 & 70.09 & 75.06 & 45.70 & 63.85 \\
+     
+     
+     % \rowcolor{skyblue}
+     & \cellcolor{skyblue}BSLoRA (SS) & \cellcolor{skyblue}7.03M  & \cellcolor{skyblue}0.10\%  & \cellcolor{skyblue}\textbf{46.20} & \cellcolor{skyblue}46.93 & \cellcolor{skyblue}77.23 & \cellcolor{skyblue}76.77 & \cellcolor{skyblue}\textbf{80.52} & \cellcolor{skyblue}69.85 & \cellcolor{skyblue}\underline{78.13} & \cellcolor{skyblue}\textbf{49.39} & \cellcolor{skyblue} \textbf{65.63} \\
+     % \rowcolor{skyblue}
+     & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}8.22M  & \cellcolor{skyblue}0.12\%  & \cellcolor{skyblue}45.20 & \cellcolor{skyblue}\underline{47.27} & \cellcolor{skyblue}\textbf{77.47} & \cellcolor{skyblue}77.06 & \cellcolor{skyblue}80.14 & \cellcolor{skyblue}70.17 & \cellcolor{skyblue}\textbf{78.93} & \cellcolor{skyblue}\underline{48.93} & \cellcolor{skyblue}\underline{65.64} \\
+     % \rowcolor{skyblue}
+     & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}3.66M  & \cellcolor{skyblue}0.05\%  & \cellcolor{skyblue}45.40 & \cellcolor{skyblue}\textbf{47.87} & \cellcolor{skyblue}77.32 & \cellcolor{skyblue}\textbf{77.57} & \cellcolor{skyblue}80.20 & \cellcolor{skyblue}\underline{70.24} & \cellcolor{skyblue}77.52 & \cellcolor{skyblue}48.62 & \cellcolor{skyblue}65.59 \\
+
+     \midrule
+     \multirow{6}{*}{\rotatebox{90}{Llama 3-8B}} 
+     & LoRA$_{r=8}$      & 14.16M & 0.18\% & \underline{46.20} & \textbf{57.34} & \textbf{80.04} & \underline{82.95} & 81.88 & 73.72 & 82.32 & 48.67 & 72.42 \\
+     & VeRA$_{r=64}$     & 0.80M  & 0.01\% & 45.00 & 54.01 & 79.27 & 80.51 & 81.23 & 73.32 & 81.07 & 47.34 & 70.96 \\
+     & VB-LoRA$_{r=4}$   & 2.51M  & 0.03\% & \textbf{46.40} & 56.06 & 79.85 & 81.27 & 81.39 & \underline{74.51} & 81.62 & 46.93 & 71.66 \\
+     & ShareLoRA$_{r=8}$ & 8.06M  & 0.11\%  & 45.60 & 56.57 & 79.89 & 82.79 & \underline{81.99} & 73.80 & 82.69 & 48.46 & 72.31 \\
+     & Tied-LoRA$_{r=8}$ & 0.44M  & 0.01\%  & 45.00 & 53.16 & 79.17 & 80.09 & 80.85 & 73.24 & 81.07 & 47.24 & 70.69 \\
+     
+     % \rowcolor{skyblue}
+     & \cellcolor{skyblue}BSLoRA (SS) & \cellcolor{skyblue}7.67M  & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}\textbf{46.40} & \cellcolor{skyblue}\underline{57.17} & \cellcolor{skyblue}\underline{79.96} & \cellcolor{skyblue}\underline{82.95} & \cellcolor{skyblue}\underline{81.94} & \cellcolor{skyblue}\textbf{74.74} & \cellcolor{skyblue}\textbf{83.09} & \cellcolor{skyblue}\textbf{49.03} & \cellcolor{skyblue}\textbf{72.70}  \\
+     % \rowcolor{skyblue}
+     & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}8.03M  & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}46.20 & \cellcolor{skyblue}56.83 & \cellcolor{skyblue}79.89 & \cellcolor{skyblue}82.87 & \cellcolor{skyblue} 81.94 & \cellcolor{skyblue}\underline{74.27} & \cellcolor{skyblue}\underline{82.97} & \cellcolor{skyblue}48.36 & \cellcolor{skyblue}\underline{72.45} \\
+     % \rowcolor{skyblue}
+     & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}3.83M  & \cellcolor{skyblue}0.05\% & \cellcolor{skyblue}\textbf{46.40} & \cellcolor{skyblue}56.57 & \cellcolor{skyblue}\textbf{80.04} & \cellcolor{skyblue}\textbf{83.08} & \cellcolor{skyblue}\textbf{82.15} & \cellcolor{skyblue}73.64 & \cellcolor{skyblue}82.60 & \cellcolor{skyblue}\underline{48.98} & \cellcolor{skyblue}72.44 \\
+
+     \midrule
+     \multirow{6}{*}{\rotatebox{90}{Llama 1-13B}} 
+     & LoRA$_{r=8}$      & 21.95M & 0.17\%  & 45.40 & \underline{51.71} & 80.21 & \underline{79.21} & \textbf{80.90} & \underline{72.69} & \underline{81.13} & 48.87 & 67.52 \\
+     & VeRA$_{r=128}$     & 1.40M  & 0.01\%  & 44.80 & 47.87 & 79.30 & 77.61 & 80.25 & \textbf{72.85} & 78.07 & 46.88 & 65.95 \\
+     & VB-LoRA$_{r=8}$   & 3.88M  & 0.04\%  & \textbf{47.20} & 51.11 & \textbf{80.91} & 78.66 & 80.58 & 72.38 & 80.18 & \textbf{49.49} & \underline{67.56} \\
+     & ShareLoRA$_{r=8}$ & 11.25M  & 0.09\%  & 45.80 & \underline{51.71} & \underline{80.38} & \textbf{79.34} & 80.58 & \textbf{72.85} & 80.89 & 49.03 & \textbf{67.57} \\
+     & Tied-LoRA$_{r=8}$ & 0.55M  & 0.01\%  & 44.80 & 47.87 & 79.08 & 77.40 & 80.25 & \textbf{72.85} & 77.92 & 56.65 & 65.85 \\
+     
+     % \rowcolor{skyblue}
+     & \cellcolor{skyblue}BSLoRA (SS) & \cellcolor{skyblue}10.13M  & \cellcolor{skyblue}0.08\%  & \cellcolor{skyblue}45.80 & \cellcolor{skyblue}51.28 & \cellcolor{skyblue}80.11 & \cellcolor{skyblue}\underline{79.21} & \cellcolor{skyblue}\underline{80.74} & \cellcolor{skyblue}\underline{72.69} & \cellcolor{skyblue}\textbf{81.59} & \cellcolor{skyblue}\textbf{49.13} & \cellcolor{skyblue}\textbf{67.57} \\
+     % \rowcolor{skyblue}
+     & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}12.14M & \cellcolor{skyblue}0.9\%  & \cellcolor{skyblue}\underline{46.00} & \cellcolor{skyblue}51.02 & \cellcolor{skyblue}80.11 & \cellcolor{skyblue}\underline{79.04} & \cellcolor{skyblue}\textbf{80.90} & \cellcolor{skyblue}72.53 & \cellcolor{skyblue}80.95 & \cellcolor{skyblue}48.72 & \cellcolor{skyblue}67.41 \\
+     % \rowcolor{skyblue}
+     & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}5.94M & \cellcolor{skyblue}0.05\%  & \cellcolor{skyblue}45.00 & \cellcolor{skyblue}\textbf{51.79} & \cellcolor{skyblue}80.32 & \cellcolor{skyblue}\underline{79.21} & \cellcolor{skyblue}\underline{80.74} & \cellcolor{skyblue}\textbf{72.85} & \cellcolor{skyblue}80.83 & \cellcolor{skyblue}48.93 & \cellcolor{skyblue}67.46 \\
+     
+    \bottomrule
+\end{tabular}}
+\vspace{-10pt}
+\end{table*}
+
+
+
+\vspace{-3pt}
+\subsection{Settings}\label{experiment_settings}
+
+\vspace{-5pt}
+\paragraph{LLMs.}
+To demonstrate how BSLoRA performed on different models, we conduct experiments on Llama families \citep{touvron2023llama}: Llama 1 and Llama 3. In particular, we fine-tune the 7B and 13B models of Llama 1 and the 8B model of Llama 3, with the specific versions detailed in Appendix \ref{appendix:software}. 
+
+\vspace{-10pt}
+\paragraph{Benchmark.}
+We conduct experiments for these LLMs on two different benchmarks. 
+The first benchmark is \textbf{Commonsense Reasoning}, which includes BoolQ \citep{clark2019boolq}, PIQA \citep{bisk2020piqa}, HellaSwag \citep{zellers2019hellaswag}, WinoGrande \citep{sakaguchi2021winogrande}, ARC-easy \citep{clark2018think}, ARC-challenge \citep{clark2018think}, OpenbookQA \citep{mihaylov2018can}, and SIQA \citep{sap2019siqa}. The second benchmark is \textbf{Massively Multitask Language Understanding (MMLU)} \citep{hendrycks2021measuring}. 
+Dataset details are presented in Appendix \ref{appendix:datasets}. We employed lm-eval-harness \citep{eval-harness} to create open prompts for the benchmarks and produce the results.
+
+\vspace{-10pt}
+\paragraph{Baselines.}
+We compare against several recently proposed LoRA-based PEFT methods: \textbf{(1) LoRA} \citep{hu2022lora}, we set the rank to 8 for the standard LoRA to fine-tune the model. \textbf{(2) VeRA} \citep{kopiczko2024vera}, we adopt the default setting where the rank is set to 64. \textbf{(3) VB-LoRA} \cite{li2024vblora}, we follow the setting of VB-LoRA, where the vector length is set to 256 and there are 90 vectors to be trained. Moreover, we set the k of the top-k to 2. \textbf{(4) Tied-LoRA} \cite{adithya2024tied}, we follow the setting of $TL_{5}$. \textbf{(5) ShareLoRA} \cite{song2024share}, we adopt the ShareA configuration to finetune the LLM.
+
+\vspace{-10pt}
+\paragraph{Fine-tuning Dataset.} 
+We utilized publicly available samples from the Alpaca dataset \citep{taori2023stanford} 
+\footnote{\url{https://huggingface.co/datasets/yahma/alpaca-cleaned}} to further fine-tune the LLM, which contains 52k instruction-following demonstrations generated by OpenAI's text-davinci-003 engine. 
+
+\vspace{-7pt}
+\paragraph{Hyper-parameters and Training Details.}
+We apply the LoRA weights to the $\boldsymbol{W}_q$, $\boldsymbol{W}_k$, $\boldsymbol{W}_v$, $\boldsymbol{W}_{up}$, and $\boldsymbol{W}_{down}$ modules of each Transformer block. For each shape transformation method, we set different rank configurations $r=\{r_{local}, r_{intra}, r_{inter}\}$. We set $r = \{2, 4, 32\}$ for Slice Share (SS). We set the shape of shared weights for Gate Transformation (GT) to $(1024, r_{share}) $ and $r = \{2, 8, 16\}$. For the Kronecker Extension (KE), we set $r = \{2, 4, 16\}$ to adapt the shared weights' shape of $(256, r_{share})$. 
+% for details please refer to \ref{appendix:hyper_parameters}. 
+We use the same training configurations to fine-tune the LLM with BSLoRA and baseline methods.
+Specifically, we use AdamW \citep{loshchilov2017decoupled} as the optimizer with 100 warm-up steps and a learning rate of \(1 \times 10^{-4}\) and set the batch size to 64. For all the experiments, we train for one epoch. 
+
+
+\begin{table*}[!t]
+\vspace{-5pt}
+\centering
+\caption{Results of zero-shot and five-shot performance on Llama 1-7B, Llama 3-8B, and Llama 1-13B in BSLoRA and baselines on MMLU benchmark. We report the number of trainable parameters (\# params) and the corresponding ratio for each method. 
+}
+\label{tab:instruct}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{cl|rc|ccccc|ccccc}
+    \toprule
+    
+    & \multirow{2}{*}{Method} & \multirow{2}{*}{\# params} & \multirow{2}{*}{ratio} & \multicolumn{5}{c|}{MMLU (0-shot)} & \multicolumn{5}{c}{MMLU (5-shot)} \\
+    & & & & Hums. & STEM & Social & Other & Avg. & Hums. & STEM & Social & Other & Avg. \\
+    
+    \midrule
+    \multirow{6}{*}{\rotatebox{90}{Llama 1-7B}} 
+    & LoRA$_{r=8}$      & 14.02M & 0.21\% & 34.67 & 31.24 & 37.21 & 39.36 & 35.62 & 34.86 & \underline{32.57} & 40.36 & 40.81 & 37.15 \\
+    & VeRA$_{r=64}$     & 0.89M & 0.01\% & 32.22 & 28.32 & 32.40 & 36.72 & 32.42 & 33.58 & 31.27 & 38.58 & 38.85 & 35.57 \\
+    & VB-LoRA$_{r=4}$   & 2.49M & 0.04\% & 30.10 & 28.51 & 29.25 & 33.31 & 30.29 & 34.11 & 30.54 & 40.14 & 40.52 & 36.33 \\
+    & ShareLoRA$_{r=8}$ & 7.32M & 0.11\% & 33.01 & 30.61 & 33.57 & 37.62 & 33.70 & 33.88 & 30.73 & 38.93 & 39.78 & 35.83 \\
+    & Tied-LoRA$_{r=8}$ & 0.44M & 0.01\% & 31.92 & 28.20 & 32.11 & 36.31 & 32.13 & 33.84 & 31.56 & 38.64 & 38.53 & 35.64 \\
+    
+    % \rowcolor{skyblue}
+    & \cellcolor{skyblue}BSLoRA (SS) & \cellcolor{skyblue}7.03M & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}\textbf{36.34} & \cellcolor{skyblue}\textbf{32.98} & \cellcolor{skyblue}\underline{40.59} & \cellcolor{skyblue}\textbf{42.55} & \cellcolor{skyblue}\textbf{38.12} & \cellcolor{skyblue}\textbf{36.62} & \cellcolor{skyblue}\textbf{33.46} & \cellcolor{skyblue}\textbf{42.48} & \cellcolor{skyblue}\textbf{43.35} & \cellcolor{skyblue}\textbf{38.98} \\
+    % \rowcolor{skyblue}
+    & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}8.22M & \cellcolor{skyblue}0.12\% & \cellcolor{skyblue}\underline{36.30} & \cellcolor{skyblue}\underline{32.92} & \cellcolor{skyblue}\textbf{40.75} & \cellcolor{skyblue}\underline{42.13} & \cellcolor{skyblue}\underline{38.03} & \cellcolor{skyblue}35.15 & \cellcolor{skyblue}32.19 & \cellcolor{skyblue}\underline{41.44} & \cellcolor{skyblue}\underline{41.94} & \cellcolor{skyblue}\underline{37.68} \\
+    % \rowcolor{skyblue}
+    & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}3.66M & \cellcolor{skyblue}0.05\% & \cellcolor{skyblue}35.56 & \cellcolor{skyblue}32.00 & \cellcolor{skyblue}38.12 & \cellcolor{skyblue}40.01 & \cellcolor{skyblue}36.42 & \cellcolor{skyblue}\underline{35.32} & \cellcolor{skyblue}32.41 & \cellcolor{skyblue}41.40 & \cellcolor{skyblue}41.29 & \cellcolor{skyblue}37.61 \\
+    
+    \midrule
+    \multirow{6}{*}{\rotatebox{90}{Llama 3-8B}}
+    & LoRA$_{r=8}$      & 14.16M & 0.18\% & 56.77 & 53.89 & 72.77 & 70.36 & 63.44 & \underline{59.81} & 55.92 & \underline{76.21} & 72.10 & 66.01 \\
+    & VeRA$_{r=64}$     & 0.80M & 0.01\% & 54.88 & 54.17 & \textbf{73.35} & 70.58 & 63.25 & \textbf{59.85} & 55.69 & 76.15 & \textbf{72.80} & \underline{66.12} \\
+    & VB-LoRA$_{r=4}$   & 2.51M & 0.03\% & 55.83 & 52.74 & 71.86 & 71.00 & 62.86 & 59.11 & 55.22 & 74.68 & 72.26 & 65.32 \\
+    & ShareLoRA$_{r=8}$ & 7.67M & 0.11\% & 56.81 & 54.17 & 73.16 & 70.87 & 63.75 & 59.68 & 55.63 & 76.18 & 72.61 & 66.02 \\
+    & Tied-LoRA$_{r=8}$ & 0.44M & 0.01\% & 54.77 & 54.01 & 74.29 & 70.58 & 64.16 & 59.96 & 55.82 & 76.05 & \underline{72.64} & \underline{66.12} \\
+    
+    % \rowcolor{skyblue}
+    & \cellcolor{skyblue}BSLoRA (SS) & \cellcolor{skyblue} 7.67M & \cellcolor{skyblue} 0.10\% & \cellcolor{skyblue}\textbf{58.53} & \cellcolor{skyblue}\textbf{54.61} & \cellcolor{skyblue} \textbf{73.35} & \cellcolor{skyblue}\underline{71.29} & \cellcolor{skyblue}\textbf{64.45} & \cellcolor{skyblue} 59.57 & \cellcolor{skyblue}\textbf{56.26} & \cellcolor{skyblue}75.95 &\cellcolor{skyblue} 72.35 & \cellcolor{skyblue} 66.04 \\
+    % \rowcolor{skyblue}
+    & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}8.03M & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}\underline{58.30} & \cellcolor{skyblue}54.39 & \cellcolor{skyblue}\underline{73.29} & \cellcolor{skyblue}\textbf{71.48} & \cellcolor{skyblue}\underline{64.37} & \cellcolor{skyblue}59.68 & \cellcolor{skyblue}\underline{56.23} & \cellcolor{skyblue}\textbf{76.31} & \cellcolor{skyblue}\underline{72.48} & \cellcolor{skyblue}\textbf{66.18} \\
+    % \rowcolor{skyblue}
+    & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}3.83M & \cellcolor{skyblue}0.05\% & \cellcolor{skyblue}57.98 & \cellcolor{skyblue}\underline{54.49} & \cellcolor{skyblue}\textbf{73.35} & \cellcolor{skyblue}70.84 & \cellcolor{skyblue}64.16 & \cellcolor{skyblue}59.38 & \cellcolor{skyblue}55.98 & \cellcolor{skyblue}76.08 & \cellcolor{skyblue}72.16 & \cellcolor{skyblue}65.90 \\
+
+    \midrule
+    \multirow{6}{*}{\rotatebox{90}{Llama 1-13B}}
+    & LoRA$_{r=8}$       & 21.95M & 0.17\% & 43.66 & \underline{38.31} & \textbf{54.44} & 53.33 & \underline{47.43} & \underline{45.06} & 37.46 & \textbf{55.64} & \underline{55.42} & \underline{48.39} \\
+    & VeRA$_{r=128}$     & 1.40M  & 0.01\% & 41.66 & 36.50 & 48.75 & 48.73 & 43.91 & 44.23 & 37.08 & 53.92 & 53.59 & 47.20 \\
+    & VB-LoRA$_{r=8}$   & 3.88M  & 0.04\% & 41.02 & 35.81 & 49.66 & 49.76 & 44.06 & 44.27 & 37.14 & 54.27 & 53.91 & 47.40 \\
+    & ShareLoRA$_{r=8}$ & 11.25M & 0.09\% & 43.78 & 37.33 & 52.75 & 52.78 & 46.77 & 44.61 & 36.63 & 54.01 & 54.23 & 47.37 \\
+    & Tied-LoRA$_{r=8}$ & 0.55M & 0.01\% & 41.72 & 36.38 & 48.52 & 48.44 & 43.76 & 44.46 & 37.01 & 53.85 & 53.59 & 47.23 \\
+    
+    % \rowcolor{skyblue}
+    & \cellcolor{skyblue}BSLoRA (SS) & \cellcolor{skyblue}10.13M & \cellcolor{skyblue}0.08\% & \cellcolor{skyblue}\textbf{44.76} & \cellcolor{skyblue}37.46 & \cellcolor{skyblue}53.04 & \cellcolor{skyblue}\underline{53.72} & \cellcolor{skyblue}47.24 & \cellcolor{skyblue}44.78 & \cellcolor{skyblue}\underline{37.81} & \cellcolor{skyblue}54.50 & \cellcolor{skyblue}\textbf{55.65} & \cellcolor{skyblue}48.18 \\
+    % \rowcolor{skyblue}
+    & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}12.19M & \cellcolor{skyblue}0.09\% & \cellcolor{skyblue}43.61 & \cellcolor{skyblue}37.77 & \cellcolor{skyblue}53.33 & \cellcolor{skyblue}53.14 & \cellcolor{skyblue}46.96 & \cellcolor{skyblue}44.46 & \cellcolor{skyblue}37.52 & \cellcolor{skyblue}53.88 & \cellcolor{skyblue}55.07 & \cellcolor{skyblue}47.73 \\
+    % \rowcolor{skyblue}
+    & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}5.94M & \cellcolor{skyblue}0.05\% & \cellcolor{skyblue}\underline{44.48} & \cellcolor{skyblue}\textbf{38.98} & \cellcolor{skyblue}\underline{54.34} & \cellcolor{skyblue}\textbf{54.49} & \cellcolor{skyblue}\textbf{48.07} & \cellcolor{skyblue}\textbf{45.29} & \cellcolor{skyblue}\textbf{37.84} & \cellcolor{skyblue}\underline{55.25} & \cellcolor{skyblue}55.36 & \cellcolor{skyblue}\textbf{48.43} \\
+    
+    \bottomrule
+\end{tabular}}
+\vspace{-10pt}
+\end{table*}
+
+
+\begin{figure*}[htb]
+\vspace{-5pt}
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/comprehensive2.pdf}
+    \caption{Analysis. (a) \textbf{Rank Analysis}: the final rank benefit from different Shape Transformation methods. (b) \textbf{Contribution Analysis}: the different contribution across the sharing weights and local weights. (c) \textbf{Extension Analysis}: the rank extension analysis for different shape of share weights' size and kernel size.}
+    \label{fig:comprehensive}
+\vspace{-10pt}
+\end{figure*}
+
+\vspace{-3pt}
+\subsection{Results on Commonsense Reasoning}
+
+We evaluate the zero-shot performance of BSLoRA on Commonsense Reasoning tasks using Llama 1-7B, Llama 3-8B, and Llama 1-13B models.
+In Table~\ref{tab:commonsense_reasoing_7b}, the results show that BSLoRA consistently outperforms the baselines in terms of average performance across these datasets. Specifically, the Kronecker Extension (KE) method introduces fewer trainable parameters while achieving comparable performance to the SS and GT methods, indicating its superior parameter efficiency. More details in Appendix \ref{appendix:results_on_commonsense_reasoning}.
+
+\vspace{-3pt}
+\subsection{Results on MMLU Benchmark}
+
+We evaluate the zero-shot and five-shot performance of BSLoRA on the MMLU benchmark using Llama 1-7B, Llama 3-8B, and Llama 1-13B models. The results, as shown in Table 3, demonstrate that BSLoRA consistently outperforms the baseline models in terms of average performance across both zero-shot and five-shot settings. This highlights the effectiveness of our approach in diverse scenarios (see more in Appendix \ref{appendix:results_on_mmlu_benchmark}).
+
+
+
+\vspace{-3pt}
+\subsection{Analysis}
+
+\paragraph{Rank Analysis. }\label{rank_analysis}
+According to matrix rank theory, the rank of the sum of two matrices is given by $\mathcal{R}(\boldsymbol{A} + \boldsymbol{B}) \leq \mathcal{R}(\boldsymbol{A}) + \mathcal{R}(\boldsymbol{B})$. This implies that decomposing a large LoRA matrix into multiple sub-LoRAs does not increase the overall rank of the matrix. Consequently, the rank of the combined LoRA matrices remains bounded by the sum of their individual ranks. We validate the actual rank of each module and calculate the average ranks across layers for each Shape Transformation method using rank configurations of $r = \{2, 4, 16\}$. The results, shown in Figure \ref{fig:comprehensive}(a), indicate that the Slice Sharing (SS) method achieves a combined rank equal to the sum of local and shared ranks (22), while the Kronecker Extension (KE) reaches approximately 21.53. In contrast, the Gate Transformation (GT) method yields rank value equivalent to the local rank plus 2, likely due to one-rank gates causing some information loss.
+
+
+\vspace{-7pt}
+\paragraph{Contribution Analysis. } 
+We conduct further experiments to explore the contribution of each sub-LoRA matrix. By setting the rank of one sub-LoRA matrix to 8 and the others to 0, we examine the individual impact of each component. The Kronecker Extension method is used to reshape the shared parameters. In Figure \ref{fig:comprehensive}(b), the results reveal the performance preferences of each component across datasets. Specifically, the local component of LoRA performs best on HellaSwag, ARC-e, BoolQ, and SIQA, while the intra-layer shared component excels on PIQA and ARC-c. Overall, the combination of local, intra-layer, and inter-layer shared parameters yields the best performance across all datasets.
+
+\vspace{-5pt}
+\paragraph{Extension Analysis. } 
+We further analyze the scalability of the Kronecker Extension method. The shared matrix $\boldsymbol{W} \in \mathbb{R}^{n \times r}$ can be obtained by applying the Kronecker product to $\boldsymbol{M} \in \mathbb{R}^{\frac{n}{k} \times r}$ and $\boldsymbol{K} \in \mathbb{R}^{k \times 1}$. By adjusting their shapes to $\boldsymbol{M} \in \mathbb{R}^{\frac{n}{k} \times 1}$ and $\boldsymbol{K} \in \mathbb{R}^{k \times r}$, the same matrix shape for $\boldsymbol{W}$ can be achieved. Furthermore, since one dimension is a constant 1, the resulting matrix rank equals $r$. To explore its effect, we modify this constant to 2 to test whether it enhances the rank of $\boldsymbol{W}$. We denote configurations as $a\_b$, where $r\_1$ means the shared matrix has a dimension $r$ and a module-specific dimension of 1, while $2\_r$ has a shared dimension of 2 and a module-specific dimension of $r$. The results in Figure \ref{fig:comprehensive}(c) show that modifying the constant improves both expressiveness and information content. Comparing $r\_1$ and $1\_r$, we observe that each configuration excels in different metrics, with $r\_1$ performing better overall while introducing fewer trainable parameters.
+
+
+\vspace{-3pt}
+\subsection{Ablation Study}
+We conduct ablation studies to examine the impact of individual components of our method. All subsequent experiments focus on the MMLU (zero-shot) \citep{hendrycks2021measuring} and GSM8K (5-shot) \citep{cobbe2021gsm8k} benchmarks, utilizing the Llama 1-7B model. We also conduct experiments to examine the impact of different rank allocations in Appendix \ref{appendix:rank_allocation}.
+
+\vspace{-7pt}
+\paragraph{Shared Size of Gate and Kronecker Kernel.}
+The Gate Transformation (GT) and Kronecker Extension (KE) methods can flexibly adapt the shared weights to arbitrary shapes for different modules. We examine various sizes of the shared matrix, setting the rank $r=\{2,8,16\}$. For the GT, we test shared matrix sizes of [512, 1024, 2048], while for the KE, we test sizes of [64, 128, 256]. The results are presented in Table \ref{tab:gate_share_size} and Table \ref{tab:kernel_share_size}. We found that the parameters introduced by GT increase with the growth of the shared parameter size, which also leads to an improvement in performance on the MMLU benchmark. However, we observe a decrease in performance on the GSM8K dataset as the shared parameter size increases. In contrast, the parameters introduced by the KE method decrease with increasing shared parameter size, while the average performance improves. Overall, we select the shared parameter size of 1024 for the GT method and 256 for the KE method.
+
+
+\begin{table}[h]
+\vspace{-7pt}
+\centering
+\caption{Size of Shared weights of GT}
+\label{tab:gate_share_size}
+\resizebox{0.8\linewidth}{!}{
+\begin{tabular}{c|cc|cc}
+  \toprule
+  Shared Size & \# params & raito & MMLU & GSM8K \\
+  \midrule
+  512  & 7.62M & 0.11\% & \textbf{36.03} & 10.54 \\
+  1,024 & 8.22M & 0.12\% & 35.61 & 10.77 \\ 
+  2,048 & 9.44M & 0.13\% & 34.70 & \textbf{11.90} \\
+  \bottomrule
+\end{tabular}
+}
+\vspace{-10pt}
+\end{table}%
+
+\begin{table}[h]
+\vspace{-10pt}
+\centering
+\caption{Size of Shared weights of KE}
+\label{tab:kernel_share_size}
+\resizebox{0.8\linewidth}{!}{
+\begin{tabular}{c|cc|cc}
+  \toprule
+  Shared Size & \# params & raito & MMLU & GSM8K \\
+  \midrule
+  64  & 4.07M & 0.06\% & 36.47 & 10.84 \\
+  128 & 3.82M & 0.05\% & 35.34 & \textbf{11.98} \\
+  256 & 3.72M & 0.05\% & \textbf{37.01} & 11.22 \\
+  \bottomrule
+\end{tabular}
+}
+\vspace{-10pt}
+\end{table}
+  
+
+

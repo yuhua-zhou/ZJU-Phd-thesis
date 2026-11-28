@@ -1,0 +1,543 @@
+\section{Appendix}
+
+% -------------------- Parameter-Efficient Fine-Tuning --------------------
+\subsection{Parameter-Efficient Fine-Tuning (PEFT)}\label{parameter_efficient_fine_tuning}
+
+Parameter-Efficient Fine-Tuning (PEFT) is crucial for large language models (LLMs) as it reduces computational costs while preserving performance \citep{ding2023parameter}. Specifically, Adapters \citep{houlsby2019parameter,zhu2025layerlink}, inserted between layers, allow task-specific fine-tuning with minimal trainable parameters while keeping most weights fixed. Similarly, Prefix Tuning \citep{li2021prefix} adds learnable tokens at each transformer layer to guide task-specific behavior without modifying core parameters. In contrast, Prompt Tuning \citep{lester2021power} optimizes a small set of prompts attached to the input, leaving the model’s architecture unchanged. LoRA \citep{hu2022lora} reparameterizes weight matrices into low-rank forms, significantly reducing trainable parameters while maintaining performance. Some studies build upon LoRA to further improve and optimize its performance \citep{shi2024reslora,ren2024melora,jiang2024mora,liu2024dora,koohpayegani2024nola}. Likewise, we propose BSLoRA, building on LoRA, which shares parameters both within and across layers to further enhance efficiency and adaptability.
+
+
+
+% -------------------- parameter similarity --------------------
+\subsection{Parameter Similarity}\label{appendix:parameter_similarity}
+
+\subsubsection{Entropy Quantification}\label{entropy_quantification}
+
+% 介绍信息熵，计算信息熵的公式
+Information entropy is a key concept in information theory, used to quantify the uncertainty or randomness within a dataset or signal. It provides a measure of the average information content per symbol or event in a message or sequence of messages. As defined by \citet{guan2019towards}, entropy can be employed to assess the information capacity of a network. Consequently, the entropy of a given layer can be calculated based on the probability distribution of its features:
+\begin{equation}
+H(F) = - \int p(f)\log p(f)\operatorname{df}, f \in F \enskip .
+\end{equation}
+Nonetheless, it is difficult to directly measure the probability distribution of a feature map: $p(f), f \in F$. Following \citep{sirignano2020mean,sun2022entropy}, we use the Gaussian distribution as the probability distribution of the intermediate feature in a layer. Therefore, the entropy of a certain layer is approximated as the mathematical expectation of $F \sim \mathcal{N}(\mu, \sigma^2)$: 
+\begin{equation}\label{eq:entropy}
+\begin{aligned}
+H(F) & =-\mathbb{E}\left[\log \mathcal{N}\left(\mu, \sigma^{2}\right)\right] \\
+& =-\mathbb{E}\left[\log \left[\left(2 \pi \sigma^{2}\right)^{-1 / 2} \exp \left(-\frac{1}{2 \sigma^{2}}(f-\mu)^{2}\right)\right]\right] \\
+& =\log (\sigma)+\frac{1}{2} \log (2 \pi)+\frac{1}{2} \enskip ,
+\end{aligned}
+\end{equation}
+where $\sigma$ is the standard deviation of the feature set $f \in F$. 
+
+\subsubsection{Entropy Similarity}
+
+The information content of LoRA weight matrices can be measured by their entropy. Two matrices with similar entropy values typically contain similar amounts of information, indicating a high degree of redundancy. We assess the correlation between different weight matrices by calculating mutual information, which quantifies the relationship between them and can be computed using the following formula:
+\begin{equation}\label{eq:mutual_information}
+I(\boldsymbol{X}; \boldsymbol{Y}) = H(\boldsymbol{X}) + H(\boldsymbol{Y}) - H(\boldsymbol{X}, \boldsymbol{Y}) \enskip,
+\end{equation}
+Here, $H(\boldsymbol{X}, \boldsymbol{Y})$ represents the entropy of the joint distribution of matrix $\boldsymbol{X}$ and matrix $\boldsymbol{Y}$. To compute this, we flatten the matrices $\boldsymbol{X}$ and $\boldsymbol{Y}$, concatenate them, and then calculate the entropy of the resulting joint distribution. A large mutual information between two weight matrices indicates significant overlap in their information, implying redundancy. The calculated mutual information $I(\boldsymbol{X};\boldsymbol{Y})$ is an absolute value, which needs to be converted into a relative value. Therefore, we use Relative Mutual Information (RMI) to represent the similarity between matrices, calculated as follows:
+\begin{equation}\label{eq:RMI}
+RMI = \frac{I(\boldsymbol{X}; \boldsymbol{Y})}{\min(H(\boldsymbol{X}), H(\boldsymbol{Y}))}
+\end{equation}
+If $RMI > 0.8$, the mutual information is considered high, indicating significant redundancy between the two matrices. If $0.5 < RMI \leq 0.8$, the mutual information is moderate, suggesting notable shared information but with some degree of independence. If $RMI \leq 0.5$, the mutual information is low, indicating minimal redundancy between the two matrices.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\linewidth]{figures/motivation2.pdf}
+    \caption{The entropy similarity of LoRA parameters for each module within the same layer (left) and across different layers (right). It shows that different modules within the same layer exhibit high entropy similarity, and this high similarity is also present across different layers. This indicates that LoRA parameters have a significant degree of redundancy.}
+    \label{fig:motivation2}
+\end{figure}
+
+We fine-tuned the Llama-7B model using LoRA with a rank $r=64$, isolating the LoRA matrices and calculating $\Delta \boldsymbol{W}$. The information entropy of $\Delta \boldsymbol{W}$ for each module was computed based on Equation \ref{eq:entropy}, and the Relative Mutual Information (RMI) between modules was calculated as a measure of similarity using Equations \ref{eq:mutual_information} and \ref{eq:RMI}. We obtained the RMI values both within the same layer and across different layers, with the results shown in Figure \ref{fig:motivation}. We observed that different modules within the same layer exhibit high entropy similarity, and this similarity also extends across layers. Additionally, following the method in \citet{lin2024MLP}, we calculated the entropy similarity of the activation values for each module. As illustrated in Figure \ref{fig:motivation2}, the $\Delta \boldsymbol{W}$ of different parameter modules also shows high similarity in terms of activation values, further indicating the significant redundancy in the parameters used in LoRA fine-tuning.
+
+
+\begin{table*}[h]
+\centering
+\caption{Performance on instruction tuning with Alpaca 50K \citep{taori2023stanford}, evaluated with MMLU \citep{hendrycks2021measuring} and GSM8K \citep{cobbe2021gsm8k}. \textbf{Boldface} indicates the best performance.}
+\label{tab:motivation}
+\begin{tabular}{l|ccc|cc|cc}
+    \toprule
+     Method & $r_{local}$ & $r_{intra}$ & $r_{inter}$ & \# params & ratio & MMLU & GSM8K \\
+     \midrule
+     \multicolumn{8}{c}{Individual} \\
+     \midrule
+     LoRA (no-share) & 8 & - & - & 4.19M & 0.06\% & \textbf{35.12} & \textbf{10.84} \\
+     LoRA (intra-share) & - & 8 & - & 2.10M & 0.03\% & 34.23 & 10.54 \\
+     LoRA (inter-share) & - & - & 8 & 0.07M & 0.01\% & 32.20 & 10.08 \\
+     \midrule
+     \multicolumn{8}{c}{Joint} \\
+     \midrule
+     LoRA (share-intra) & 4 & 4 & - & 3.14M & 0.05\% & 34.63 & \textbf{10.92} \\
+     LoRA (share-inter) & 4 & - & 4 & 2.13M & 0.03\% & 35.00 & 10.54 \\
+     LoRA (share-intra-inter) & 4 & 2 & 2 & 2.64M & 0.04\% & \textbf{35.89} & 10.08 \\
+     \bottomrule
+\end{tabular}
+\end{table*}
+
+
+% -------------------- Shape Transformation Algorithms --------------------
+\subsection{Shape Transformation Algorithms}\label{appendix:shape_transformation_algorithms}
+
+We provide detailed pseudocode for each of the Shape Transformation methods used in BSLoRA. Specifically, Algorithm \ref{alg:slice_sharing} outlines the steps for the Slice Sharing method, which slices larger matrices to adapt to different parameter dimensions. Algorithm \ref{alg:gate_transformation} demonstrates the Gate Transformation method, which utilizes input and output gates to dynamically adjust shared parameters for varying module shapes. Finally, Algorithm \ref{alg:kronecker_extension} explains the Kronecker Extension method, which expands shared matrices using Kronecker products to maintain consistency across modules with diverse dimensions. These algorithms collectively contribute to enhancing parameter efficiency and flexibility in model fine-tuning.
+
+\begin{algorithm}[htb]
+\caption{Pseudocode of Slice Sharing.}
+\label{alg:slice_sharing}
+\renewcommand{\algorithmicrequire}{\textbf{Input:}}
+\renewcommand{\algorithmicensure}{\textbf{Output:}}
+\begin{algorithmic}[1]
+    \REQUIRE The rank of shared weights $r$ and the input $\boldsymbol{x}$;
+    \ENSURE The output calculated by shared weights;
+   
+    \STATE {\textit{\# Initialize the Shared weights:}}
+    \STATE mdin, mdout $\leftarrow$ Find max InFeatures and OutFeatures across all modules;
+    \STATE $\boldsymbol{A} \in \mathbb{R}^{r \times mdin} \leftarrow$ Normal Randomly Initialization;
+    \STATE $\boldsymbol{B} \in \mathbb{R}^{mdout \times r} \leftarrow$ Zero Initialization;
+
+    \STATE
+    \STATE \textit{\# Training and Inference Stage:}
+    \STATE din, dout $\leftarrow$ InFeatures and OutFeatures of current module;
+    \STATE $\Delta \boldsymbol{W}$ $\leftarrow$ $ \boldsymbol{B}[:dout, :] \boldsymbol{A}[:, :din]$
+    \STATE result $\leftarrow$  $\Delta \boldsymbol{W} \boldsymbol{x}$
+    
+    \STATE
+    \RETURN result
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htb]
+\caption{Pseudocode of Gate Transformation.}
+\label{alg:gate_transformation}
+\renewcommand{\algorithmicrequire}{\textbf{Input:}}
+\renewcommand{\algorithmicensure}{\textbf{Output:}}
+\begin{algorithmic}[1]
+    \REQUIRE The rank of shared weights $r$ and the input $\boldsymbol{x}$;
+    \ENSURE The output calculated by shared Weights;
+   
+    \STATE \textit{\# Initialize the Shared Weights:}
+    \STATE dins, douts $\leftarrow$ InFeatures and OutFeatures of shared weights;
+    \STATE $\boldsymbol{A}_s \in \mathbb{R}^{r \times dins} \leftarrow$ Normal Randomly Initialization;
+    \STATE $\boldsymbol{B}_s \in \mathbb{R}^{douts \times r} \leftarrow$ Zero Initialization;
+
+    \STATE
+    \STATE \textit{\# Initialize Gate weights:}
+    \STATE din, dout $\leftarrow$ InFeatures and OutFeatures of current module;
+    \STATE $\boldsymbol{G}_{id} \in \mathbb{R}^{1 \times din} \leftarrow$ Uniform Randomly Initialization;
+    \STATE $\boldsymbol{G}_{iu} \in \mathbb{R}^{dins \times 1} \leftarrow$ Uniform Randomly Initialization;
+    \STATE $\boldsymbol{G}_{od} \in \mathbb{R}^{1 \times douts} \leftarrow$ Uniform Randomly Initialization;
+    \STATE $\boldsymbol{G}_{ou} \in \mathbb{R}^{dout \times 1} \leftarrow$ Uniform Randomly Initialization;
+
+    \STATE
+    \STATE \textit{\# Training and Inference Stage:}
+    \STATE $\boldsymbol{G}_i \in \mathbb{R}^{dins \times din} \leftarrow \boldsymbol{G}_{iu} \boldsymbol{G}_{id}$;
+    \STATE $\boldsymbol{G}_o \in \mathbb{R}^{dout \times douts} \leftarrow$ $\boldsymbol{G}_{ou} \boldsymbol{G}_{od}$;
+    \STATE $\Delta \boldsymbol{W} \leftarrow \boldsymbol{G}_o \boldsymbol{B}_s \boldsymbol{A}_s \boldsymbol{G}_i$
+    \STATE result $\leftarrow \Delta \boldsymbol{W} \boldsymbol{x}$
+    
+    \STATE
+    \RETURN result
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htb]
+\caption{Pseudocode of Kronecker Extension.}
+\label{alg:kronecker_extension}
+\renewcommand{\algorithmicrequire}{\textbf{Input:}}
+\renewcommand{\algorithmicensure}{\textbf{Output:}}
+\begin{algorithmic}[1]
+    \REQUIRE The rank of shared weights $r$ and the input $\boldsymbol{x}$;
+    \ENSURE The output calculated by shared weights;
+    
+    \STATE \textit{\# Initialize the Shared Weights:}
+    \STATE dins, douts $\leftarrow$ InFeatures and OutFeatures of shared weights;
+    \STATE $\boldsymbol{A}_s \in \mathbb{R}^{r \times dins}$ $\leftarrow$ Normal Randomly Initialization;
+    \STATE $\boldsymbol{B}_s \in \mathbb{R}^{douts \times r}$ $\leftarrow$ Zero Initialization;
+
+    \STATE
+    \STATE \textit{\# Initialize Kernel weights:}
+    \STATE din, dout $\leftarrow$ InFeatures and OutFeatures of current module;
+    \STATE $k_a$ $\leftarrow$ dins // r;
+    \STATE $k_b$ $\leftarrow$ douts // r;
+    \STATE $\boldsymbol{K}_{A} \in \mathbb{R}^{1 \times k_a}$ $\leftarrow$ Uniform Randomly Initialization;
+    \STATE $\boldsymbol{K}_{B} \in \mathbb{R}^{k_b \times 1}$ $\leftarrow$ Uniform Randomly Initialization;
+
+    \STATE
+    \STATE \textit{\# Training and Inference Stage:}
+    \STATE $\boldsymbol{A} \in \mathbb{R}^{r \times d_i} \leftarrow \boldsymbol{K}_{A} \otimes \boldsymbol{A}_{s}$;
+    \STATE $\boldsymbol{B} \in \mathbb{R}^{d_o \times r} \leftarrow \boldsymbol{K}_{B} \otimes \boldsymbol{B}_{s}$;
+    \STATE $\Delta \boldsymbol{W} \leftarrow \boldsymbol{B} \boldsymbol{A}$
+    \STATE result $\leftarrow$ $\Delta W \boldsymbol{x}$
+     
+    \STATE
+    \RETURN result
+\end{algorithmic}
+\end{algorithm}
+
+
+% -------------------- Experiments --------------------
+\subsection{Experiments}
+\subsubsection{Results on Commonsense Reasoning}\label{appendix:results_on_commonsense_reasoning}
+We evaluate BSLoRA for zero-shot performance on Commonsense Reasoning tasks using Llama 1-7B, Llama 1-13B, and Llama 3-8B. The results are shown in Table \ref{tab:commonsense_reasoing_7b}. We observe that BSLoRA consistently outperforms the baselines in terms of the average performance of Commonsense Reasoning datasets. Specifically, the Gate Transformation (GT) method of BSLoRA achieves the best average performance on the Llama 1-7B, while the Slice Sharing (SS) method achieves the best average performance on the Llama 3-8B. Furthermore, BSLoRA outperforms the baselines on 7 out of 8 datasets on Llama 1-7B, and 5 out of 8 datasets on Llama 3-8B. It is worth noting that large improvements are achieved on ARC-e, PIQA, BoolQ, and SIQA datasets. BSLoRA also achieves decent performance on the remaining datasets, including OBQA, HellaSwag, and WinG, which proves that  BSLoRA is stable and reliable across different datasets. Compared to the standard LoRA with a rank of 8, BSLoRA can save about 50\% trainable parameters and achieve better performance. Specifically, the Kronecker Extension (KE) method introduces fewer trainable parameters, meanwhile outperforms the baselines, and achieves on-par performance with the SS and GT methods, indicating the more parameter-efficient method.
+
+\subsubsection{Results on MMLU Benchmark}\label{appendix:results_on_mmlu_benchmark}
+We evaluate BSLoRA for zero-shot and five-shot performance of MMLU tasks based on Llama 1-7B, Llama 1-13B, and Llama 3-8B. We demonstrate the results in Table \ref{tab:instruct}. From the results, we observe that BSLoRA consistently outperforms the baselines in terms of the average performance of MMLU datasets both on zero-shot and five-shot. Specifically, the Slice Sharing (SS) method of BSLoRA achieves the best average performance on the Llama 1-7B, while the Gate Transformation (GT) method achieves the best average performance on the Llama 3-8B. Notice that the SS method on Llama 1-7B achieves the best performance on 9 out of 10 metrics and achieves the second-best performance for the remaining one. Furthermore, the GT and Kronecker Extension (KE) BSLoRA achieve the second-best performance compared to SS and consistently outperform the baselines. Compared to the standard LoRA with a rank of 8, BSLoRA can save about 50\% trainable parameters and achieve better performance. Specifically, the KE method outperforms the baselines and achieves on-par performance with the SS and GT methods, indicating the most parameter-efficient method.
+
+% -------------------- Qwen --------------------
+% \subsubsection{Experiments On Qwen model}
+% To further demonstrate the effectiveness of BSLoRA, we also conduct experiments on Qwen 2.5-7B \citep{yang2024qwen} with the specific versions detailed in Appendix \ref{appendix:LLM}. We fine-tune the Qwen 2.5-7B model on the Alpaca dataset and evaluate its performance on the Commonsense Reasoning task datasets. The experiment results are shown in Table \ref{tab:commonsense_reasoing_qwen}.
+
+% \begin{table*}[!h]
+% \centering
+% \caption{Results of Zero-shot performance on Qwen 2.5-7B, in BSLoRA and baselines on the Commonsense Reasoning benchmark. We report the number of trainable parameters (\# params) and the corresponding ratio for each method.}
+% \label{tab:commonsense_reasoing_qwen}
+% \resizebox{\linewidth}{!}{
+% \begin{tabular}{cl|R{1.3cm}c|ccccccccc}
+%     \toprule
+%      & Methods & \# params & ratio & OBQA & ARC-c & HellaSwag & ARC-e & PIQA & WinoG. & BoolQ & SIQA & Avg. \\
+%     \midrule
+%      \multirow{6}{*}{\rotatebox{90}{Qwen 2.5-7B}} 
+%      & LoRA$_{r=8}$      & 14.16M & 0.18\% & 44.00 & 47.27 & 71.34 & 76.68 & 77.09 & 67.48 & 84.83 & 49.54 & 64.78 \\
+%      & VeRA$_{r=64}$     & 0.80M  & 0.01\% & \textbf{48.20} & 51.45 & \underline{79.54} & 79.59 & 78.45 & 68.82 & 85.90 & 50.36 & 67.79 \\
+%      & VB-LoRA$_{r=4}$   & 2.51M  & 0.03\% & \textbf{48.20} & 52.30 & \textbf{79.57} & 79.38 & 78.45 & \textbf{70.24} & 85.69 & 50.56 & \underline{68.05} \\
+%      & ShareLoRA$_{r=8}$   & 0.00M  & 0.00\% & 48.20 & 57.68 & 80.20 & 83.42 & 80.63 & 72.77 & 87.37 & 54.61 & 70.61 \\
+%      & Tied-LoRA$_{r=8}$   & 0.00M  & 0.00\% & 48.40 & 54.78 & 80.52 & 81.57 & 80.20 & 70.80 & 86.48 & 51.79 & 69.32 \\
+     
+%      % \rowcolor{skyblue}
+%      & \cellcolor{skyblue}BSLoRA (SS) & \cellcolor{skyblue}7.67M  & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}45.60 & \cellcolor{skyblue}\textbf{55.55} & \cellcolor{skyblue}79.09 & \cellcolor{skyblue}\textbf{80.98} & \cellcolor{skyblue}\underline{79.16} & \cellcolor{skyblue}\underline{70.17} & \cellcolor{skyblue}\textbf{86.39} & \cellcolor{skyblue}\textbf{51.02} & \cellcolor{skyblue}\textbf{68.49}  \\
+%      % \rowcolor{skyblue}
+%      & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}8.03M  & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}45.00 & \cellcolor{skyblue}51.45 & \cellcolor{skyblue}73.96 & \cellcolor{skyblue}\underline{80.22} & \cellcolor{skyblue}78.18 & \cellcolor{skyblue}\textbf{70.24} & \cellcolor{skyblue}85.47 & \cellcolor{skyblue}\underline{50.67} & \cellcolor{skyblue}66.90 \\
+%      % \rowcolor{skyblue}
+%      & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}3.83M  & \cellcolor{skyblue}0.05\% & \cellcolor{skyblue}\underline{47.00} & \cellcolor{skyblue}\underline{53.67} & \cellcolor{skyblue}77.68 & \cellcolor{skyblue}79.88 & \cellcolor{skyblue}\textbf{79.82} & \cellcolor{skyblue}69.85 & \cellcolor{skyblue}\underline{86.18} & \cellcolor{skyblue}50.15 & \cellcolor{skyblue}68.03 \\
+%     \bottomrule
+% \end{tabular}
+% }
+% \end{table*}
+
+% -------------------- FLAN_V2 --------------------
+\subsubsection{Experiments On FLAN\_V2 dataset}
+
+To further demonstrate the effectiveness of BSLoRA, we also conduct experiments on Llama 3-8B on the FLAN\_V2 instruction dataset \cite{chung2022flanv2} \footnote{\url{https://huggingface.co/datasets/BEE-spoke-data/flan-v2-hf}}, which is another dataset for instruction tuning. We conduct experiments on the Chain Of Thought task and evaluate its performance on the Commonsense Reasoning task datasets; the experiment results are shown in Table \ref{tab:commonsense_reasoing_flanv2}.
+
+
+\begin{table*}[!h]
+\centering
+\caption{Results of Zero-shot performance on Llama 3-8B, in BSLoRA and baselines on Commonsense Reasoning benchmark. We report the number of trainable parameters (\# params) and the corresponding ratio for each method.}
+\label{tab:commonsense_reasoing_flanv2}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{cl|R{1.3cm}c|ccccccccc}
+    \toprule
+     & Methods & \# params & ratio & OBQA & ARC-c & HellaSwag & ARC-e & PIQA & WinoG. & BoolQ & SIQA & Avg. \\
+    \midrule
+     \multirow{6}{*}{\rotatebox{90}{Llama 3-8B}} 
+     & LoRA$_{r=8}$      & 14.16M & 0.18\% & \underline{45.40} & 53.41 & \underline{79.20} & 80.43 & 79.82 & 74.35 & 83.27 & 47.39 & 67.91 \\
+     & VeRA$_{r=64}$     & 0.80M  & 0.01\% & 44.80 & 53.92 & \underline{79.14} & 79.92 & 79.54 & 72.69 & 80.95 & 47.03 & 67.25 \\
+     & VB-LoRA$_{r=4}$   & 2.51M  & 0.03\% & 44.00 & 54.01 & 78.72 & 80.26 & 78.62 & 74.66 & 81.19 & 46.01 & 67.18 \\
+     & ShareLoRA$_{r=8}$ & 8.006M  & 0.11\% & 44.80 & 54.27 & 79.04 & 80.89 & \underline{81.23} & 74.19 & 83.00 & 48.57 & 68.25 \\
+     & Tied-LoRA$_{r=8}$ & 0.44M  & 0.01\% & 45.00 & 53.07 & 79.11 & 80.01 & 80.79 & 73.88 & 81.25 & 47.03 & 67.52 \\
+    
+     & \cellcolor{skyblue}BSLoRA (SS) & \cellcolor{skyblue}7.67M  & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}\textbf{46.60} & \cellcolor{skyblue}\textbf{56.23} & \cellcolor{skyblue}79.00 & \cellcolor{skyblue}81.14 & \cellcolor{skyblue}80.79 & \cellcolor{skyblue}74.27 & \cellcolor{skyblue}\underline{83.52} & \cellcolor{skyblue}\underline{48.77} & \cellcolor{skyblue}\underline{68.79}  \\
+    
+     & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}8.03M  & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}45.20 & \cellcolor{skyblue}\underline{55.38} & \cellcolor{skyblue}\textbf{79.22} & \cellcolor{skyblue}\underline{81.99} & \cellcolor{skyblue}\textbf{81.28} & \cellcolor{skyblue}\textbf{74.98} & \cellcolor{skyblue}83.21 & \cellcolor{skyblue}48.52 & \cellcolor{skyblue}68.72 \\
+     
+     & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}3.83M  & \cellcolor{skyblue}0.05\% & \cellcolor{skyblue}44.40 & \cellcolor{skyblue}55.03 & \cellcolor{skyblue}79.11 & \cellcolor{skyblue}\textbf{82.41} & \cellcolor{skyblue}\underline{81.18} & \cellcolor{skyblue}\underline{74.90} & \cellcolor{skyblue}\textbf{84.10} & \cellcolor{skyblue}\textbf{49.54} & \cellcolor{skyblue}\textbf{68.83} \\
+    \bottomrule
+\end{tabular}
+}
+\end{table*}
+
+
+% -------------------- Ablation Study --------------------
+\subsubsection{Ablation Study}
+\paragraph{Slicing Method.} 
+We evaluate three slicing methods for the shared matrix: top-left slice, bottom-right slice, and center slice. We adopt the rank configuration of $r=\{2, 4, 8\}$. The results are shown in Table \ref{tab:split_position}. It indicates that the center slice outperforms the other two slicing methods both on MMLU and GSM8K benchmark.
+
+\paragraph{Gate Initialization.}
+We initialize the input and output gates of the Gate Transformation using three schemes: Kaiming normal, Kaiming uniform, and constant one initialization. The rank configurations for different sub-LoRA weights are set for $r=\{2, 8, 16\}$. As shown in Table \ref{tab:gate_initialization}, Kaiming uniform outperforms Kaiming normal initialization. Additionally, the constant ones initialization leads to gradient explosion or vanishing issues, making it unsuitable for gate initialization.
+
+
+\paragraph{Initialization of Kronecker Kernel.} 
+We apply Kaiming normal, Kaiming uniform, and constant ones initialization to the Kronecker kernel to examine the impact of different initialization schemes. We set the ranks of $\{2, 4, 16\}$ for local, intra, and inter sub-LoRA matrices, respectively. From Table \ref{tab:kernel_initialization}, the constant  ones initialization performs better on the MMLU benchmark, while the Kaiming normal initialization outperforms the other two methods on the GSM8K benchmark. Overall, the Kaiming normal initialization performs best.
+
+\begin{table}[h]
+  \centering
+  \begin{minipage}[t]{0.28\linewidth}
+    \centering
+    \caption{Split Position}
+    \label{tab:split_position}
+    \resizebox{\linewidth}{!}{
+    \begin{tabular}{l|cc}
+      \toprule
+      Method & MMLU & GSM8K \\
+      \midrule
+      Top-Left & 36.27 & 10.69 \\
+      Right-Down & 35.84 & 10.92 \\
+      Center & \textbf{36.58} & \textbf{11.14} \\
+      \bottomrule
+    \end{tabular}
+    }
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.33\linewidth}
+    \centering
+    \caption{Gate Initialization}
+    \label{tab:gate_initialization}
+    \resizebox{\linewidth}{!}{
+    \begin{tabular}{l|cc}
+      \toprule
+      Matrix Init. & MMLU & GSM8K \\
+      \midrule
+      Kaiming Unif. & \textbf{36.36} & \textbf{11.90} \\
+      Kaiming Norm. & 36.09 & 10.31 \\
+      Ones          & NAN & NAN \\
+      \bottomrule
+    \end{tabular}
+    }
+    
+  \end{minipage}%
+  \hfill
+  \begin{minipage}[t]{0.33\linewidth}
+    \centering
+    \caption{Kernel Initialization}
+    \label{tab:kernel_initialization}
+    \resizebox{\linewidth}{!}{
+    \begin{tabular}{l|cc}
+      \toprule
+      Matrix Init. & MMLU & GSM8K \\
+      \midrule
+      Kaiming Unif. & 35.34 & 11.14 \\
+      Kaiming Norm. & 35.15 & \textbf{12.05} \\
+      Ones          & \textbf{35.84} & 11.14 \\
+      \bottomrule
+    \end{tabular}
+    }
+    
+  \end{minipage}%
+\end{table}
+
+\subsubsection{Rank Allocation}\label{appendix:rank_allocation}
+We designed comparative experiments to explore the impact of adjusting different rank ratios on fine-tuning performance. Specifically, we varied the rank value of one sub-LoRA module while keeping the ranks of the other two fixed. We conducted experiments on the rank configurations for local, intra-sharing, and inter-sharing. The results are shown in Table \ref{tab:rank_combination}. Assigning a lower rank to the local component and a higher rank to the shared parameters yielded better performance, further illustrating the redundancy in the standard LoRA parameters.
+
+
+
+\begin{table*}[!h]
+\centering
+\caption{Different configurations of ranks for our BSLoRA (KE). \textbf{Boldface} denotes the best results in terms of the corresponding metrics, and \underline{underline} means the second-best performance.}
+\label{tab:rank_combination}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{c|c|cccccccccccc}
+    \toprule
+     Method & Ranks & OBQA & ARC-c & HellaSwag & ARC-e & PIQA & WinoG. & BoolQ & SIQA & Avg. \\
+    \midrule
+    \multirow{4}{*}{{Adjust local}} 
+       & 2,4,16  & \textbf{45.00} & \textbf{47.78} & \textbf{77.45} & 76.85 & 79.92 & \textbf{69.69} & \underline{78.07} & \underline{48.57} & \underline{65.42} \\
+     & 4,4,16  & \underline{44.80} & 47.61 & 77.35 & \underline{77.02} & \textbf{80.30} & 69.50 & 77.74 & 48.31 & 65.33 \\
+       & 8,4,16  & \underline{44.80} & \underline{47.70} & 77.33 & \textbf{77.19} & \textbf{80.30} & \underline{69.53} & 77.80 & \textbf{48.82} & \textbf{65.43} \\
+     & 16,4,16  & 44.60 & 47.18 & \underline{77.38} & 76.68 & \underline{80.20} & \textbf{69.69} & \textbf{78.16} & 48.52 & 65.30 \\
+
+     \midrule
+     \multirow{4}{*}{{Adjust intra}} 
+      & 2,2,16  & \textbf{45.40} & 46.93 & \underline{77.43} & 76.56 & \underline{80.14} & \underline{69.77} & \underline{78.20} & \textbf{48.93} & \textbf{65.42} \\
+       & 2,4,16 & 45.00 & \textbf{47.78} & \textbf{77.45} & \underline{76.85} & 79.92 & 69.69 & 78.07 & 48.57 & \textbf{65.42} \\
+      & 2,8,16  & 44.80 & \underline{47.44}  & 77.36  & \textbf{77.06}  & 79.43  & \textbf{70.24}  & 77.43  & 48.52  & 65.29 \\
+      & 2,16,16  & \underline{45.20} & 46.84 & 77.38 & 76.52 & \textbf{80.41} & 69.61 & \textbf{78.38} & \underline{48.77} & \underline{65.39} \\
+
+    \midrule
+     \multirow{4}{*}{{Adjust inter}} 
+       & 2,4,8  & \textbf{45.40} & 47.01 & \underline{77.32} & 76.73 & \underline{80.09} & \underline{70.17} & \textbf{78.17} & \underline{48.41} & \underline{65.41} \\
+      & 2,4,16  & \underline{45.00} & \textbf{47.78} & \textbf{77.45} & 76.85 & 79.92 & 69.69 & \underline{78.07} & \textbf{48.57} & \textbf{65.42} \\
+      & 2,4,32  & 44.20 & \underline{47.35} & 77.28 & \textbf{76.94} & 79.92 & \textbf{70.48} & 77.86 & 48.31 & 65.29 \\
+       & 2,4,64  & 44.80 & 46.67 & 77.31 & \underline{76.89} & \textbf{80.30} & 69.93 & 77.77 & 48.36 & 65.26 \\
+    \bottomrule
+\end{tabular}
+}
+\end{table*}
+
+
+
+
+% -------------------- Analysis --------------------
+\subsection{Analysis}
+
+% -------------------- parameter count analysis --------------------
+\subsubsection{Parameter Count Analysis}
+
+In this section, we compare the number of parameters of BSLoRA with the standard LoRA. Considering an LLM with $L$ layers, where each layer contains $M$ modules with hidden dimension $d$, the number of trainable parameters is equal to the model size (i.e., $LMd^{2}$) in full fine-tuning. LoRA reduces this number to $2LMdr$, where $r$ is the rank of two low-rank decomposed matrices. In BSLoRA, the trainable parameters consist of two parts: local parameters $\mathcal{L}$, computed as $2LMdr_{local}$, and shared parameters, which include intra-parameter sharing $\mathcal{S}_{intra}$ and inter-parameter sharing $\mathcal{S}_{inter}$. Therefore, the stored parameters can be represented by a triplet $\Theta = \{\mathcal{L}, \mathcal{S}_{intra}, \mathcal{S}_{inter} \}$. Note that the different Shape Transformation methods would result in different parameters of $\mathcal{S}_{intra}$ and $\mathcal{S}_{inter}$.
+
+\paragraph{Slice Sharing. }
+The parameters of $\mathcal{S}$ in Slice Sharing are shared across all modules. Specifically, the parameters of intra-sharing $\mathcal{S}_{intra} = 2Ldr_{intra}$, and the parameters of inter-sharing $\mathcal{S}_{intra} = 2dr_{inter}$. 
+
+\paragraph{Gate Transformation.}
+Different modules within and between layers share the parameters with the hidden dimension of $d_{s}$. Besides, each module contains an input gate and an output gate to transform the dimensions. Specifically, the parameters of intra-sharing $\mathcal{S}_{intra} = 2(Ld_{s}r_{intra}+M(d+d_{s})))$, and the parameters of inter-sharing $\mathcal{S}_{intra} = 2(d_{s}r_{inter}+ML(d+d_{s}))$. 
+
+\paragraph{Kronecker Extension.}
+Different modules within and between layers share the parameters with the hidden dimension of $d_{s}$. Besides, each module contains a Kronecker kernel $K \in \mathbb{R}^{1 \times k}$ to transform the dimensions. Specifically, the parameters of intra-sharing $\mathcal{S}_{intra} = 2L(d_{s}r_{intra}+Mk)$, and the parameters of inter-sharing $\mathcal{S}_{intra} = 2(d_{s}r_{inter}+2MLk)$. 
+
+
+% -------------------- hyperparameters --------------------
+% \subsection{Hyperparameters}\label{appendix:hyper_parameters}
+% We set $r = \{2, 4, 32\}$ for Slice Share (SS). We set the shape of shared weights for Gate Transformation (GT) to $(1024, r_{share}) $ and $r = \{2, 8, 16\}$. For the Kronecker Extension (KE), we set $r = \{2, 4, 16\}$ to adapt the shared weights' shape of $(256, r_{share})$.
+
+
+% -------------------- Multi-Lora Serving --------------------
+\subsubsection{Multi-Lora Serving Analysis}
+
+\begin{wrapfigure}{r}{0.45\textwidth}
+  \centering
+  \vspace{-30pt}
+  \includegraphics[width=0.45\textwidth]{figures/serving.pdf}
+  \caption{Memory usage comparison of LoRA and BSLoRA (KE) for serving different numbers of tasks.}
+  \label{fig:serving}
+\end{wrapfigure}
+
+In a multi-LoRA deployment, tasks share a common pre-trained model, adapted to each task by loading specific LoRA parameters. Typically, all LoRA parameters are preloaded into GPU memory to minimize task-switching latency and maximize GPU utilization. However, with many tasks, only frequently used parameters remain in GPU memory, while others are stored on the CPU, causing delays during frequent task switching. To mitigate this, we reduce the parameter size through sharing, allowing more parameters to fit in GPU memory.
+
+We conducted a comparative experiment to analyze the GPU memory footprint of deploying different numbers of downstream tasks using the Llama model. Specifically, we deployed a Llama 1-7B base model on an V100 32G GPU and measured the memory usage for 100 to 1100 LoRA parameters and BSLoRA (kE) parameters during inference. The results, shown in Figure \ref{fig:serving}, indicate that BSLoRA reduces memory usage by approximately 60\% compared to standard LoRA under the same number of parameters. Furthermore, when deploying more than 350 LoRA parameters, the memory usage exceeds the GPU’s capacity. Furthermore, to determine the maximum deployment capacity, we incrementally added parameters until the memory limit was reached. Our findings reveal that standard LoRA can load up to 341 parameters, while BSLoRA supports up to 1095, significantly enhancing deployment efficiency.
+
+
+
+
+% -------------------- Contribution --------------------
+\subsubsection{Contribution Analysis}
+We further investigate how performance is affected when intra-layer and inter-layer parameter sharing are applied independently under different rank settings. Using the Llama 1-7B model fine-tuned on the Alpaca dataset, we configured various shared rank settings for different shape transformation modalities and evaluated the results on the CommonSense task. The findings, presented in Table \ref{tab:rank_combination_individual}, demonstrate that intra-layer sharing alone outperforms inter-layer sharing alone in terms of performance. However, inter-layer sharing is significantly more parameter-efficient, achieving comparable results with fewer parameters. This trade-off underscores the complementary benefits of combining both strategies.
+
+Additionally, we observed that using the GT approach to increase the rank for either intra-layer or inter-layer sharing alone does not lead to significant performance improvements and may even degrade performance. In contrast, for the SS and KE methods, increasing the rank consistently enhances model performance, further emphasizing the benefits of tailored sharing strategies.
+
+\begin{table*}[!hbt]
+\centering
+\caption{Different configurations of ranks for our BSLoRA. \textbf{Boldface} denotes the best results in terms of the corresponding metrics, and \underline{underline} means the second-best performance.}
+\label{tab:rank_combination_individual}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{c|c|c|ccccccccccc}
+  \toprule
+  Method & Mode & Ranks & OBQA & ARC-c & HellaSwag & ARC-e & PIQA & WinoG. & BoolQ & SIQA & Avg. \\
+  \midrule
+  \multirow{9}{*}{{Adjust intra}} 
+  & SS &  0,8,0 &   45.00 &\textbf{47.70} & \textbf{77.32} & \underline{76.64} & \textbf{80.25} & \underline{70.01} & \underline{78.10} &   48.41 &   65.43 \\
+  & SS & 0,16,0 & \underline{45.20} & 47.10 & \underline{77.31} & \textbf{77.02} & \underline{80.14} & \textbf{70.09} &  78.01 & \underline{48.82} & \underline{65.46} \\
+  & SS & 0,32,0 & \textbf{45.40} & \underline{47.35} &   77.18 &   76.47 &   80.09 &   69.69 & \textbf{78.50} & \textbf{49.18} & \textbf{65.48} \\
+
+  \cmidrule[0.03em]{2-12}
+  & GT &  0,8,0 &   43.20 & \textbf{45.99} & \textbf{76.52} & \textbf{75.63} & \underline{79.11} & \underline{69.85} & \textbf{74.98} & \textbf{46.16} & \textbf{63.93} \\
+  & GT & 0,16,0 & \textbf{43.80} & \underline{45.48} &   75.71 & \underline{75.55} & \textbf{79.38} &   69.53 & \underline{74.16} & 45.70 & \underline{63.66} \\
+  & GT & 0,32,0 & \underline{43.60} &   44.88 & \underline{76.03} &   75.34 & 79.00 & \textbf{70.01} & 73.00 & \underline{46.11} & 63.50 \\
+
+  \cmidrule[0.03em]{2-12}
+  & KE &  0,8,0 & \underline{45.40} &   \textbf{48.04} &   77.16 &   76.35 &\textbf{80.20} & \textbf{70.72} & 75.90 &   46.78 & \underline{65.07} \\
+  & KE & 0,16,0 & \textbf{45.80} &  46.93 & \underline{77.48} & \textbf{76.73} & \underline{80.03} & \underline{70.56} & \underline{75.93} & \textbf{47.44} & \textbf{65.11} \\
+  & KE & 0,32,0 &   45.20 & \underline{47.10} & \textbf{77.53} & \underline{76.39} &   79.82 &   70.24 & \textbf{75.96} & \underline{47.13} &   64.92 \\
+ 
+  \midrule
+  \multirow{9}{*}{{Adjust inter}} 
+  & SS & 0,0,8 & \textbf{44.60} & \underline{48.29} &   77.23 & \textbf{77.02} &\textbf{80.20} &   69.85 &   77.74 & \textbf{48.31} & 65.40 \\
+  & SS & 0,0,16 & \underline{44.40} & \textbf{48.72} & \underline{77.35} &   76.64 & \underline{80.09} & \underline{70.32} & \underline{78.23} &   47.95 & \underline{65.46} \\
+  & SS & 0,0,32 &   \underline{44.40} &   47.78 & \textbf{77.36} & \underline{76.94} &   80.03 &\textbf{70.80} & \textbf{78.75} & \underline{48.21} & \textbf{65.53} \\
+  
+  \cmidrule[0.03em]{2-12}
+  & GT &  0,0,8 & \underline{\textbf{44.40}} & \underline{45.56} & \underline{76.41} & \underline{75.67} & \textbf{79.38} & \textbf{69.85} & \textbf{75.84} & \underline{45.75} & \underline{64.11} \\
+  & GT & 0,0,16 &  \underline{44.00} & \textbf{46.33} & \textbf{76.87} & \textbf{76.14} & \underline{79.11} & 69.30 & 74.40 & \textbf{46.93} & \textbf{64.13} \\
+  & GT & 0,0,32 &  \textbf{44.40} &   44.97 & 76.00 &   72.73 &   79.11 & \underline{69.38} & \underline{75.11} &   45.75 &   63.43 \\
+ 
+  \cmidrule[0.03em]{2-12}
+  & KE &  0,0,8 &   43.80 & \underline{45.65} & 75.70 &  75.63 & \textbf{79.38} & \underline{70.01} &   75.66 &   46.47 &   64.04 \\
+  & KE & 0,0,16 & \underline{45.80} & \textbf{46.93} & \textbf{76.59} &   \textbf{76.77} & \underline{79.16} & \textbf{70.64} & \underline{76.57} & \underline{47.75} & \textbf{65.03} \\
+  & KE & 0,0,32 & \textbf{46.00} &   45.56 & \underline{76.17} & \underline{76.30} &   79.16 &   70.01 & \textbf{76.79} &\textbf{47.80} & \underline{64.72} \\
+
+  \bottomrule
+\end{tabular}}
+\end{table*}
+
+% \begin{figure}[!bh]
+%   \centering
+%   \includegraphics[width=0.6\textwidth]{figures/serving.pdf}
+%   \caption{Memory usage comparison of LoRA and BSLoRA (KE) for serving different numbers of tasks.}
+%   \label{fig:serving}
+% \end{figure}
+
+
+
+% -------------------- Placement --------------------
+\subsubsection{BSLoRA Placement Analysis}
+To ensure a fair evaluation of parameter sharing contributions across module types, we conducted a controlled ablation study comparing three configurations: (1) applying BSLoRA exclusively to attention modules, (2) restricting BSLoRA to MLP modules, and (3) jointly applying BSLoRA to both attention and MLP modules.
+
+Our experiments results (shown in Table \ref{tab:placement_analysis}) reveal two critical findings. First, BSLoRA achieves significantly higher performance when applied to attention modules alone compared to MLP-only adaptation, suggesting that attention layers exhibit more pronounced parameter redundancy. Second, the combined application of BSLoRA to both attention and MLP modules yields superior results over attention-only tuning, implying that redundancy exists not only across layers (inter-layer) but also across module types within individual layers (intra-layer). 
+
+\begin{table*}[!h]
+\centering
+\caption{Different placement of modules for BSLoRA. \textbf{Boldface} denotes the best results in terms of the corresponding metrics, and \underline{underline} means the second-best performance.}
+\label{tab:placement_analysis}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{c|c|cccccccccccc}
+    \toprule
+     Shared Modules & Methods & OBQA & ARC-c & HellaSwag & ARC-e & PIQA & WinoG. & BoolQ & SIQA & Avg. & Overall \\
+    \midrule
+    \multirow{3}{*}{{Attention}} 
+       & BSLoRA (SS)  & 46.00 & 56.48 & 83.09 & 82.91 & 81.83 & 73.72 & 83.09 & 48.00 & 68.39 & \multirow{3}{*}{\underline{69.09}} \\
+       & BSLoRA (GT)  & 46.00 & 57.34 & 79.78 & 83.04 & 81.99 & 73.80 & 81.38 & 48.62 & 68.99 \\
+       & BSLoRA (KE)  & 45.80 & 56.74 & 79.90 & 82.53 & 81.83 & 74.03 & 81.56 & 48.72 & 68.89 \\
+
+     \midrule
+     \multirow{3}{*}{{MLP}} 
+       & BSLoRA (SS)  & 46.20 & 57.42 & 79.95 & 83.33 & 81.88 & 73.95 & 81.83 & 48.52 & 69.14 & \multirow{3}{*}{69.01} \\  
+       & BSLoRA (GT)  & 45.80 & 56.91 & 79.72 & 83.25 & 81.94 & 73.64 & 81.80 & 48.77 & 68.98 \\
+       & BSLoRA (KE)  & 46.40 & 56.91 & 79.81 & 82.95 & 81.94 & 73.48 & 81.50 & 48.41 & 68.93 \\
+     
+    \midrule
+    \multirow{3}{*}{{\makecell[c]{Attention \\ \& MLP}}} 
+      & BSLoRA (SS)  & 46.40 & 57.17 & 79.96 & 82.95 & 81.94 & 74.74 & 83.09 & 49.03 & 69.41 & \multirow{3}{*}{\textbf{69.25}} \\  
+      & BSLoRA (GT)  & 46.20 & 56.83 & 79.89 & 82.87 & 81.94 & 74.27 & 82.97 & 48.36 & 69.17 \\
+      & BSLoRA (KE)  & 46.40 & 56.67 & 80.04 & 83.08 & 82.15 & 73.64 & 82.60 & 48.98 & 69.18 \\
+    \bottomrule
+\end{tabular}
+}
+\end{table*}
+
+
+
+% MultiLoRA
+
+
+% -------------------- Future Work --------------------
+\section{Future Work}
+In the future, we will explore more intelligent parameter sharing modes that can selectively select different modules or different layers for parameter sharing, ultimately further improving the performance of the model.
+
+
+% -------------------- llm versions --------------------
+\subsection{LLM versions.}\label{appendix:LLM}
+We provide the Hugging Face link of LLMs used in the experiment: 
+Llama 1-7B: \url{https://huggingface.co/baffo32/decapoda-research-llama-7B-hf}; 
+Llama 3-8B: \url{https://huggingface.co/meta-llama/Meta-Llama-3.1-8B}; 
+Llama 1-13B: \url{https://huggingface.co/yahma/llama-13b-hf}; 
+Qwen2.5-7B: \url{https://huggingface.co/Qwen/Qwen2.5-7B-Instruct}.
+
+% -------------------- software --------------------
+\subsection{Software and hardware configuration.}\label{appendix:software}
+Our implementation utilizes the following configurations: \textit{PyTorch} version 2.1.2, \textit{Transformers} library version 4.41.0, \textit{PEFT (Parameter-Efficient Fine-Tuning)} library version 0.11.1, \textit{CUDA} version 12.4, \textit{GPU:} NVIDIA V100 GPU with 32GB of memory, NVIDIA A100 GPU with 80GB, \textit{Operating System:} Ubuntu. 
+
+
+
+% -------------------- Datasets --------------------
+\subsection{Datasets and Benchmarks}\label{appendix:datasets}
+
+% reasoing datasets
+\noindent{\textbf{BoolQ \citep{clark2019boolq}}} 
+is a dataset for yes/no question answering. It consists of naturally occurring questions paired with passages extracted from Wikipedia. It is part of the SuperGLUE benchmark, a suite of challenging NLP tasks. It is used to assess a model's ability to perform reading comprehension and binary classification based on the context provided.
+
+\noindent{\textbf{PIQA \citep{bisk2020piqa}}} 
+is a dataset designed to evaluate commonsense reasoning about physical interactions. It contains multiple-choice questions related to everyday physical tasks, asking models to choose the most plausible way of completing or describing an action. It is used as a benchmark for evaluating the commonsense reasoning abilities of language models, particularly in the context of tasks requiring physical understanding.
+
+\noindent{\textbf{HellaSwag \citep{zellers2019hellaswag}}} 
+is a large-scale dataset for evaluating commonsense reasoning and natural language inference. The task involves selecting the most plausible continuation of a given story or event description from multiple choices. It is used to benchmark models on their ability to perform commonsense reasoning, particularly in cases where the correct answer requires understanding context, sequencing, and implications.
+
+\noindent{\textbf{WinoGrande \citep{sakaguchi2021winogrande}}} 
+is a large-scale dataset for commonsense reasoning, specifically designed to address the limitations of the Winograd Schema Challenge. The task involves resolving pronoun references in sentences, where the correct interpretation requires commonsense knowledge. It is used as a benchmark for evaluating models on their ability to perform pronoun resolution and commonsense reasoning.
+
+\noindent{\textbf{ARC-easy \citep{clark2018think} and ARC-challenge \citep{clark2018think} }}
+are part of the AI2 Reasoning Challenge, designed to evaluate a model's ability to answer multiple-choice questions that require complex reasoning and background knowledge. They are used as a benchmark for testing advanced question-answering systems, especially those requiring sophisticated reasoning, knowledge integration, and inference capabilities.
+
+\noindent{\textbf{OpenbookQA \citep{mihaylov2018can}}}
+is a multiple-choice question-answering dataset that focuses on elementary science questions. The dataset comes with an "open book" of scientific facts, and models must combine this knowledge with reasoning to answer the questions correctly. It is used as a benchmark for evaluating a model's ability to perform open-domain question answering, where success requires not just knowledge retrieval but also reasoning and application of that knowledge.
+
+\noindent{\textbf{Social QA \citep{sap2019siqa}}} 
+, often abbreviated as SIQA, is composed of question-answer pairs that simulate real-world information-seeking dialogues. This dataset is designed to assess the capability of models to engage in information-seeking conversations, where the model must ask clarifying questions to a human user to gather information and then provide an answer to the original query.
+
+\noindent{\textbf{MMLU \citep{hendrycks2021measuring}}}
+is a benchmark designed to assess a model's world knowledge and problem-solving abilities across a wide range of subjects. It evaluates models in both zero-shot and few-shot settings, making the tasks more challenging and aligned with human evaluation methods. The benchmark spans 57 subjects, including STEM, humanities, social sciences, and other fields, with difficulty levels ranging from elementary to advanced professional. Each question presents four answer choices, and the task is to predict the correct one based on the given instruction.
+

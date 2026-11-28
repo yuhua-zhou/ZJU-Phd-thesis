@@ -1,0 +1,19 @@
+%% --------------------------------- Related Work ---------------------------------
+\section{Related Work}
+
+\subsection{Efficient Pruning of LLMs}\label{efficient_pruning_of_LLMs} 
+Pruning reduces model size by eliminating non-essential weights or structures, typically with minimal impact on performance \citep{wang2024model}. \textbf{Unstructured Pruning} sparsifies model parameters by pruning individual weights, e.g., by setting them to zero \citep{frantar2023sparsegpt,sun2023simple}. \textbf{Structured Pruning} removes entire components such as neurons, filters, layers, or attention heads \citep{moura2024less}. Some approaches jointly optimize pruning and fine-tuning to balance sparsity and task performance \citep{xia2023sheared}. For instance, For instance, LoRAPrune \citep{zhang2024loraprune} leverages LoRA-based importance scores to guide pruning decisions. Other approaches prune first and fine-tune later, such as LLM-Pruner \citep{ma2023llm}, which uses gradient information to prune and restore multitask performance with basic fine-tuning. However, these methods primarily emphasize pruning efficiency rather than the performance restoration of pruned LLMs, which is the central focus of our work.
+
+
+% Parameter Efficient Fine-Tuning Methods
+\subsection{Parameter Efficient Fine-Tuning Methods}\label{parameter_efficient_fine-tuning_methods} 
+%% introduce PEFT methods
+Full fine-tuning of LLMs is resource-intensive. Parameter-Efficient Fine-Tuning (PEFT) methods aim to reduce the number of trainable parameters while achieving comparable downstream task performance. PEFT methods can be classified into three categories: Additive, Selective, and Reparameterized \citep{wang2024parameter}.
+
+\textbf{Additive PEFT} introduces additional trainable components into pre-trained models, such as, Adapter \citep{houlsby2019parameter}, Prompt-tuning \citep{lester2021power}, and Prefix-tuning \citep{li2021prefix}. \textbf{Selective PEFT} fine-tunes a subset of pre-trained parameters using parameter masking. Unstructured Masking methods \citep{liao2023parameter} apply binary masks, while Structured Masking methods \citep{ben2022bitfit} use learnable weights or biases.
+
+% Reparameterized
+\textbf{Reparameterized PEFT} enhances training efficiency by transforming model parameters. LoRA \citep{hu2022lora} is a well-known method that adds two low-rank matrices to each module, preserving pre-trained weights and merging them during inference. Recent works \citep{zhao2025amulti,wang2024lorapro,wang2024loraga,zhou2025bslora} have proposed various LoRA variants to improve training efficiency, and several approaches have been developed to dynamically adjust rank settings for better performance. AdaLoRA \citep{zhang2023adaptive} learns Singular Value Decomposition (SVD) matrices, while AutoLoRA \citep{zhang2024autolora} performs optimization via projection parameters and a learned gating mechanism. However, these approaches require significant computation to adjust ranks during training. RankAdaptor \citep{zhou2025rankadaptor} predicts performance for different rank combinations but faces challenges due to large search spaces and varying pruning settings.
+
+% our method intend
+In this work, we propose a novel framework that dynamically allocates rank values with minimal computational overhead, while maintaining generalizability across different models and pruning configurations.

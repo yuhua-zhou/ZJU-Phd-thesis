@@ -1,0 +1,26 @@
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\linewidth]{figures/overview.pdf}
+    \caption{Overview of Deputy: Two individual decision modules decide the execution branch for attention and FFN layers. The low-rank execution branch introduces an additional low-rank matrix, initialized by the up-projection of LoRA with the pretrained weight using the LSE method, to down-projection the hidden states and generate the output combined with the LoRA weights.}
+    \label{fig:overview}
+\end{figure*}
+
+
+\section{Motivation}\label{sec:motivation}
+
+% We first investigate the low-rank property of different modules within the same Transformer block. As shown in Figure \ref{fig:weight_svd_line}, the singular values of the weight matrices (e.g., $\texttt{q\_proj}$, $\texttt{k\_proj}$, $\texttt{v\_proj}$, $\texttt{o\_proj}$, MLP projections) decay rapidly, indicating that most of the energy is concentrated in a small number of components. This observation suggests that a pretrained weight matrix $\mathbf{W}_{\text{pre}}$ can be well approximated by the product of two low-rank matrices $\mathbf{A}$ and $\mathbf{B}$: $\mathbf{W}_{\text{pre}} \approx \mathbf{A}\mathbf{B},$ where $\mathbf{A} \in \mathbb{R}^{d_{\text{out}} \times r}$ and $\mathbf{B} \in \mathbb{R}^{r \times d_{\text{in}}}$ with $r \ll \min(d_{\text{in}}, d_{\text{out}})$. We use this low-rank branch as a lightweight module to compute the KV cache.
+
+% To validate the effectiveness of this low-rank approximation, we conduct two preliminary studies. First, we measure the cosine similarity between the activations produced by the low-rank branch and those produced by the original full-rank weights. As shown in Figure \ref{fig:layer_ac_similarity}, the similarities are consistently high. Moreover, compared with completely skipping tokens, the low-rank approximation achieves much higher similarity, indicating that it better preserves the original representations.  Second, we randomly select groups of layers and either skip them or execute them with low-rank weights, and evaluate the perplexity (PPL) of the resulting models. The results in Figure \ref{fig:layer_ppl_bar} show that using low-rank approximation leads to substantially lower PPL than layer-skipping, and remains closer to the full model, which indicates better performance. These two studies suggest that low-rank approximation can maintain a high level of model performance because it preserves most of the information contained in the pretrained weights~\citep{ben2020compressing}.
+
+% Motivated by these observations, we aim to devise a dynamic inference method that selectively applies low-rank approximation to a subset of pretrained weights, trading off computational efficiency and model performance.
+
+
+We premise our approach on the observation that weight matrices in LLMs exhibit intrinsic low-rank structures. As shown in Figure \ref{fig:weight_svd_line}, the singular values of pretrained weights decay rapidly, suggesting that the bulk of the computational energy can be captured by low-rank matrices $A \in \mathbb{R}^{d_{out}\times r}$ and $B \in \mathbb{R}^{r\times d_{in}}$ (where $r \ll d$).
+
+To validate the potential of this property for dynamic inference, we compare low-rank approximation against standard layer skipping. Our preliminary analysis reveals a critical distinction:
+\begin{itemize}
+    \item \textbf{Representation Fidelity:} As illustrated in Figure \ref{fig:layer_ac_similarity}, hidden states produced by low-rank execution maintain consistently high cosine similarity to the original full-rank outputs. In contrast, skipping layers causes a sharp divergence in representation, effectively severing the semantic continuity.
+    \item \textbf{Performance Stability:} This representational gap directly impacts model perplexity (PPL). Figure \ref{fig:layer_ppl_bar} demonstrates that replacing layer groups with low-rank approximations yields PPL significantly closer to the dense model compared to skipping.
+\end{itemize}
+
+These findings indicate that layer skipping suffers from a ``discontinuity problem,'' disrupting the Key-Value (KV) cache chain required for coherent generation. Low-rank execution, however, acts as a \textbf{semantic bridge}, drastically reducing FLOPs while preserving the essential structural information needed to maintain KV cache consistency. This motivates \textit{Deputy}: instead of a binary choice between expensive execution and destructive skipping, we introduce an adaptive low-rank branch to trade off fine-grained details for speed only when semantic redundancy permits.

@@ -1,0 +1,75 @@
+%% --------------------------------- Introduction ---------------------------------
+\section{Introduction}\label{sec:intro}
+
+% 说明大背景，提出深度剪枝加速推理
+Large language models (LLMs) achieve strong performance on a wide range of NLP tasks \citep{chang2024survey,zhou2026lara}, yet their inference latency remains high because computation scales with model depth and width \citep{zhou2025bslora,jiang2024artfl}. A practical way to reduce latency is depth pruning, which skips entire Transformer blocks without changing tensor and attention shapes. 
+% Crucially, layer redundancy is highly task-dependent \citep{wee2025pudding}: for a given task or input, only a subset of layers may be necessary to preserve quality. This observation motivates dynamic depth routing, where the model selects which layers to execute on a per-input (and potentially per-step) basis.
+
+
+% 说明现有方法存在的问题
+Most existing depth-pruning methods are \emph{static}: they estimate a global importance score for each layer and permanently remove a fixed subset prior to deployment \citep{kim2024shortened,song2024sleb}. 
+% Static pruning is inexpensive at runtime but fundamentally task-agnostic and cannot adapt to input difficulty or user constraints \citep{wee2025pudding}. 
+Static pruning is simple and highly efficient at runtime because of its fixed execution graph but cannot adjust its execution path to input difficulty or heterogeneous user budgets \citep{wee2025pudding}.
+Recent \emph{dynamic} approaches improve flexibility by skipping layers on the fly (e.g., via routing \citep{jiang2024dllm} or early-exit heuristics \citep{fan2024notall,elhoushi2024layerskip}). However, they typically: (1) enforce a \textbf{fixed sparsity} pattern or weakly control the number of executed layers, which makes the actual computation unpredictable; and (2) determine a \textbf{fixed routing path} during the prefill stage and reuse it during decoding, even though the importance of layers can change as new tokens are generated. 
+
+
+% 提出两个challenge
+In this paper, we seek an inference mechanism that \textbf{adapts model depth to both input difficulty and user budgets}, so that \textbf{a single deployed LLM can reliably serve heterogeneous compute constraints.} This setting raises two challenges. 
+\textbf{(C1) Input-adaptive routing:} layer importance is highly prompt-dependent (Observation \ref{obs:observation_1}), not only across but also within tasks, requiring per-input decisions to preserve quality under a strict budget. 
+\textbf{(C2) Decode-adaptive routing:} in autoregressive decoding, the relative utility of layers can shift as new tokens extend the context (Observation \ref{obs:observation_2}). Yet decode-time routing is difficult because each step introduces only one new token, offering a weak local signal unless the router can access a compact summary of the full prefix. Addressing \textbf{(C2)} therefore requires injecting global context into routing decisions at every step without negating the compute savings.
+
+
+\begin{table*}[t]
+\centering
+\caption{
+A holistic comparison of \textsc{Buddy} with related approaches: static depth pruning and dynamic depth routing. \textsc{Buddy}supports all four properties simultaneously under this definition. 
+\textbf{Budget Strict:} deterministic control over the exact number of executed Transformer blocks for the user's budget constraint. 
+\textbf{Budget Flexibility:} the same model meets users' diverse budgets. 
+\textbf{Input Adaptive:} automatically adapts the inference path based on the input. 
+\textbf{Decode Adaptive:} dynamically adjusting its decoding path during the generation process.
+}
+\label{tab:teaser_table}
+\resizebox{\hsize}{!}{
+\begin{tabular}{l|c|cccc}
+\toprule
+Method & Pruning 
+& Budget Strict % \tablefootnote{\textbf{Budget Strict:} strict to the user's budget constraint. } 
+& Budget Flexibility % \tablefootnote{\textbf{Budget Flexibility:} the same model meets users' diverse budgets. } 
+& Input Adaptive % \tablefootnote{\textbf{Input Adaptive:} automatically adapts the inference path based on the input. } 
+& Decode Adaptive % \tablefootnote{\textbf{Decode Adaptive:} dynamically adjusting its decoding path during the generation process. } 
+\\
+
+\midrule
+Shortened Llama \citep{kim2024shortened} & \textcolor{darkred}{static} & \color{darkgreen}\ding{51} & \color{darkred}\ding{55} & \color{darkred}\ding{55} & \color{darkred}\ding{55} \\
+ShortGPT \citep{men2024shortgpt}         & \textcolor{darkred}{static} & \color{darkgreen}\ding{51} & \color{darkred}\ding{55} & \color{darkred}\ding{55} & \color{darkred}\ding{55} \\
+SLEB \citep{song2024sleb}                & \textcolor{darkred}{static} & \color{darkgreen}\ding{51} & \color{darkred}\ding{55} & \color{darkred}\ding{55} & \color{darkred}\ding{55} \\
+\midrule
+Early-exit \citep{elhoushi2024layerskip,fan2024notall} & \textcolor{darkgreen}{dynamic} & \color{darkred}\ding{55} & \color{darkred}\ding{55} & \color{darkgreen}\ding{51} & \color{darkred}\ding{55} \\
+Token-wise \citep{yang2025dash,jiang2024dllm} & \textcolor{darkgreen}{dynamic} & \color{darkred}\ding{55} & \color{darkred}\ding{55} & \color{darkgreen}\ding{51} & \color{darkgreen}\ding{51} \\
+PuDDing \citep{wee2025pudding}           & \textcolor{darkgreen}{dynamic} & \color{darkgreen}\ding{51} & \color{darkred}\ding{55} & \color{darkgreen}\ding{51} & \color{darkred}\ding{55} \\
+FiRST \citep{jain2025first}              & \textcolor{darkgreen}{dynamic} & \color{darkred}\ding{55} & \color{darkred}\ding{55} & \color{darkgreen}\ding{51} & \color{darkred}\ding{55} \\
+\midrule
+\textbf{\textsc{Buddy} (Ours)}                    & \textcolor{darkgreen}{dynamic} & \color{darkgreen}\ding{51} & \color{darkgreen}\ding{51} & \color{darkgreen}\ding{51} & \color{darkgreen}\ding{51} \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+% 介绍提出的方法和解决第一个挑战
+We propose \textbf{\textsc{Buddy}}, a \textbf{\underline{BU}}dget-\textbf{\underline{D}}riven \textbf{\underline{DY}}namic depth routing framework for LLMs. Given an input and an optional compute budget, \textsc{Buddy} selects a subset of layers to execute that (a) satisfies the budget constraint, and (b) preserves task performance. Concretely, to address the first challenge, \textsc{Buddy} introduces a lightweight \emph{Decision Module} that scores intermediate layers conditioned on the current context and selects the top-$k$ layers to execute, where $k$ is tied to the user budget. To stabilize learning and accelerate adaptation, we optionally initialize the Decision Module with \emph{static priors} derived from standard importance indicators (e.g., perplexity-, Taylor-, or representation-similarity–based signals) after appropriate normalization and fusion.
+
+% 介绍解决第二个挑战
+% Dynamic routing must remain responsive not only in the prefill stage but also throughout \emph{autoregressive decoding}, where the context evolves token by token. 
+To address the second challenge, \textsc{Buddy} introduces a mechanism to inject \emph{global information during decoding}: we reuse the first layer’s KV cache to summarize the global context and concatenate the newest token’s features before each routing decision. This provides stable, low-overhead global signals to the Decision Module and enables \textsc{Buddy} to update the execution path as the generation unfolds.
+
+% 介绍用户没有指定预算，我们自己预测预算
+Furthermore, when users omit a budget, \textsc{Buddy} turns to an \emph{Adaptive Budget Predictor} that provides the optimal budget according to the inputs. In our experiments on the Llama family, \textsc{Buddy} achieves stronger accuracy–compute trade-offs than static and dynamic baselines at matched sparsity, while providing deterministic control over the executed compute.
+
+We emphasize that  \textsc{Buddy} targets a different serving setting: a single deployed model must satisfy diverse user budgets, preserve strict control over executed depth, and adapt its routing path as the input and decoding context evolve. A concise summary appears in \Cref{tab:teaser_table}. We therefore evaluate BUDDY as an accuracy–efficiency–flexibility trade-off rather than as a replacement for all static pruning regimes. Our contributions are summarized as:
+\begin{itemize}
+  \item \textbf{Budget-aware decision making.} We design a lightweight Decision Module that scores intermediate layers conditioned on the current context and selects the top-$k$ layers to execute, providing \emph{explicit} and \emph{deterministic} control over compute under user-specified budgets.
+  \item \textbf{Global information during decoding.} We introduce a low-overhead scheme that reuses the first layer’s KV cache to expose global context to the router at every decoding step, enabling path updates as generation evolves.
+  \item \textbf{Adaptive budget prediction.} When users do not specify a budget, a discrete Budget Predictor chooses a compute level that preserves task quality while minimizing executed layers.
+  \item \textbf{Extensive empirical study.} Across Llama-family and Qwen models and multiple benchmarks, \textsc{Buddy} achieves competitive or best average accuracy in most settings while supporting strict budget control, decode-time adaptation, and multiple sparsity levels with a single trained model.
+\end{itemize}
+
+

@@ -1,0 +1,26 @@
+\section{Conclusion}
+This paper introduces \textit{Deputy}, a novel framework for efficient LLM inference. By integrating lightweight decision modules for attention and FFN layer within each Transformer block, Deputy dynamically routes tokens to full-parameter, low-rank, or skipped computations, achieving significant computational savings while preserving the original model's performance. Quantitative evaluations on Llama demonstrate Deputy's effectiveness: it achieves the optimal performance than baseline methods on several benchmarks with only 60\% of the computational cost. For long-context scenarios, Deputy's hybrid KV cache strategy reduces storage overhead by 38\%.
+
+
+\section{Limitations}
+While our approach reduces computational costs via low-rank layer execution, it does not address the quadratic complexity of attention $(O(n^2d))$, which remains a bottleneck. Future work will develop a plug-and-play module for flexible switching between inference modes. Second, although Deputy reduces FLOPs by skipping layers, the current GPU implementation sees no throughput gain because divergent paths in a batch force each layer to handle full, low-rank, and skipped tokens, adding control-flow and memory overhead that cancels the savings. Future work will explore hardware-aware optimizations (e.g., token grouping, expert sharding, load balancing) to better align Deputy with GPU architectures.
+
+
+
+% Acknowledgements should only appear in the accepted version.
+\section*{Acknowledgements}
+This project is based upon work supported by National Natural Science Foundation of China Grant No. U22A6001, "Pioneer" and "Leading Goose" R\&D Program of Zhejiang No.2025SSYS0005, Zhejiang Provincial Natural Science Foundation of China NO. LQK26F020007. We would like to sincerely thank all our supervisors and co-authors for their hard work, valuable input, and continued support throughout this project. We also greatly appreciate the reviewers and the Area Chair for their careful reading and constructive feedback, which helped us improve both the quality and presentation of the paper.
+
+
+
+
+% \textbf{Do not} include acknowledgements in the initial version of
+% the paper submitted for blind review.
+
+% If a paper is accepted, the final camera-ready version can (and
+% usually should) include acknowledgements.  Such acknowledgements
+% should be placed at the end of the section, in an unnumbered section
+% that does not count towards the paper page limit. Typically, this will 
+% include thanks to reviewers who gave useful comments, to colleagues 
+% who contributed to the ideas, and to funding agencies and corporate 
+% sponsors that provided financial support.

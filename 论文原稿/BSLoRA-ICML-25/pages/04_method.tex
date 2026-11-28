@@ -1,0 +1,110 @@
+%% --------------------------------- Method ---------------------------------
+\vspace{-3pt}
+\section{Method}
+
+\begin{figure*}[!t]
+\vspace{-5pt}
+    \centering
+    \includegraphics[width=\linewidth]{figures/overview.pdf}
+    \caption{An overview of BSLoRA. The LoRA weights are decomposed into three sub-LoRA weights: $local$ learns module-specific information, $intra$ capture the shared features within the same transformer block, and $inter$ learns the global information to interact with each module. The shape transformation enables the shared weights adaptive to different shapes of modules. By combining $local$, $intra$, and $inter$, the model can learn both local and global information during fine-tuning, so that improves the performance and generalizability.}
+    \label{fig:overview}
+\vspace{-10pt}
+\end{figure*}
+
+\vspace{-3pt}
+\subsection{Parameter Sharing}\label{parameter_sharing}
+\vspace{-5pt}
+In this paper, we apply parameter sharing to enhance parameter efficiency in LoRA fine-tuning by leveraging the benefits of parameter sharing \citep{han2024parameter}. Our approach first decomposes the LoRA module horizontally, expanding the optimization search space and allowing for more efficient learning. We decompose the LoRA matrix into three sub-LoRA modules: \textbf{local}, \textbf{intra-layer}, and \textbf{inter-layer} which collectively contribute to the parameter updates of the target module.
+
+\vspace{-5pt}
+\paragraph{Intra-Layer Module} refers to the sharing of parameters within the same transformer layer, such that all modules within a single layer (e.g., attention and MLP) share the same LoRA update matrix. This enables the model to capture consistent patterns and correlations within the layer, thereby improving the coherence of the information processed within each layer.
+
+\vspace{-5pt}
+\paragraph{Inter-Layer Module} denotes global parameter sharing, where the same LoRA update matrix is shared across different layers of the transformer. This facilitates better information flow and feature interaction between layers, which in turn enhance the overall expressiveness and depth of the model's representations.
+
+\vspace{-5pt}
+\paragraph{Local Module} refers to the traditional LoRA configuration, where the LoRA update matrix is applied only to the current module, allowing the model to learn highly specific local features. During training and inference, the parameters for each module are updated according to the following equation:
+\begin{equation}
+\resizebox{0.85\hsize}{!}{$
+f(\boldsymbol{x}) = \boldsymbol{W} \boldsymbol{x} + \boldsymbol{(BA)}_{local} \boldsymbol{x} + \boldsymbol{(BA)}_{intra} \boldsymbol{x} + \boldsymbol{(BA)}_{inter} \boldsymbol{x} \enskip,
+$}
+\end{equation}
+where the distinct rank values of the aforementioned three sub-LoRA matrices are denoted as $r_{local}$, $r_{intra}$, and $r_{inter}$, respectively. Specifically, $\boldsymbol{B}_{local} \in \mathbb{R}^{n \times r_{local}}$, $\boldsymbol{A}_{local} \in \mathbb{R}^{r_{local} \times m}$, $\boldsymbol{B}_{intra} \in \mathbb{R}^{n \times r_{intra}}$, $\boldsymbol{A}_{intra} \in \mathbb{R}^{r_{intra} \times m}$, $\boldsymbol{B}_{inter} \in \mathbb{R}^{n \times r_{inter}}$, and $\boldsymbol{A}_{inter} \in \mathbb{R}^{r_{inter} \times m}$. 
+
+By introducing this novel decomposition, our BSLoRA fine-tuning approach is capable of learning both localized features and global interactions, providing a balance between task-specific adaptability and overall model robustness. Figure \ref{fig:overview} presents an overview of our BSLoRA. By decomposing LoRA into multiple smaller LoRA modules, we can assign a higher rank to the shared parameters, allowing the final parameters to achieve a greater overall rank, as discussed further in Section \ref{rank_analysis}.
+
+\vspace{-3pt}
+\subsection{Shape Transformation}\label{shape_transformation}
+We initially followed the LoRA setup \citep{hu2022lora} by applying LoRA parameters to the $q$ and $v$ modules in the attention layer, matching the shared parameter size to the $qv$ module, which yielded preliminary results (Table \ref{tab:motivation}). Previous studies suggest that applying LoRA to more modules improves performance \citep{dettmers2023qlora}, so we extended it to the FFN layers. However, this caused a parameter shape mismatch. In the Transformer block \citep{vaswani2017attention}, the $qkvo$ modules in Llama's attention layer have a consistent shape of $(4096, 4096)$. Meanwhile, the FFN's up- and down-projection modules have dimensions of $(4096, 11008)$ and $(11008, 4096)$, respectively, making it difficult to apply a single shared $\boldsymbol{AB}$ parameters across these varying shapes. Similarly, in Llama3, the Grouped-Query Attention (GQA) changes the shape of $k$ module, further complicating the parameter sharing. 
+% To address this issue, we developed three transformation methods that adjust shared parameters to target sizes while integrating them with the original parameters.
+To address this issue, we develop three transformation methods that adjust shared parameters to the size of target modules.
+
+
+
+% ------------ Slice Sharing ------------
+\vspace{-5pt}
+\subsubsection{Slice Sharing}\label{slice_sharing}
+
+The straightforward method is to slice a larger trainable parameter matrix and train only the sliced portions (see Figure \ref{fig:transformation} (a)), which we refer to as the Slice Sharing (SS) method. Specifically, we determine the maximum input dimension $d_{im}$ and output dimensions $d_{om}$, among all fine-tuning parameter modules. The shared 
+% matrix $\boldsymbol{A}_s$ and $\boldsymbol{B}_s$ is 
+matrices are
+then defined with dimensions $\boldsymbol{A}_s \in \mathbb{R}^{r \times d_{im}}$ and $\boldsymbol{B}_s \in \mathbb{R}^{d_{om} \times r}$. During forward computation, the shared matrix is automatically sliced to match the parameter dimensions of the target module. The calculation is expressed as: 
+\begin{equation}
+\Delta \boldsymbol{W} = \boldsymbol{B}_s[:,:d_o] \boldsymbol{A}_s[:d_i,:] \enskip, 
+\end{equation} 
+where $d_i$ and $d_o$ represent the input and output dimensions of the target module, $\boldsymbol{B}_s[:, :d_o]$ and $\boldsymbol{A}_s[:d_i,:]$ represent the sliced parts of the shared weights of $\boldsymbol{B}_s$ and $\boldsymbol{A}_s$. Algorithm \ref{alg:slice_sharing} provides the pseudocode for Slice Sharing.
+
+
+\begin{figure*}[!tbh]
+\vspace{-7pt}
+    \centering
+    \includegraphics[width=\linewidth]{figures/shape_transformation.pdf}
+    \caption{Three methods for shape transformation: (a) Slice Sharing, slices parameters from a large shared trainable parameters; (b) Gate Transformation, an input gate and an output gate transforms input dimension and output dimension to match the shape of shared parameters, and they are implemented by one-rank decomposition; (c) Kronecker Extension, a module-specific kernel are used to extend the shared weights into target shape through the Kronecker Product.}
+    \label{fig:transformation}
+    \vspace{-10pt}
+\end{figure*}
+
+
+% ------------ Gate Transformation ------------
+\subsubsection{Gate Transformation}\label{gate_transformatio}
+
+The simple slicing method enables parameter sharing, but only a subset of the shared parameters is used by all modules, while the remaining parameters are only utilized by larger modules. This limits the efficiency of parameter sharing. 
+To address this, we propose matrix multiplication for dynamic size transformation of shared parameters. By multiplying matrices $\boldsymbol{M}_a \in \mathbb{R}^{m \times n}$ and $\boldsymbol{M}_b \in \mathbb{R}^{n \times p}$, the resulting matrix $\boldsymbol{M}_c \in \mathbb{R}^{m \times p}$ transforms the shape. Based on this, we introduce the Gate Transformation (GT), which applies an input gate $\boldsymbol{G}_i \in \mathbb{R}^{m \times d_i}$ and an output gate $\boldsymbol{G}_o \in \mathbb{R}^{d_o \times n}$. For an input $\boldsymbol{x} \in \mathbb{R}^{b \times d_i}$, $\boldsymbol{G}_i$ transforms it to $(b, m)$, and the shared matrix $\boldsymbol{W}_s \in \mathbb{R}^{n \times m}$ processes it to produce an intermediate result $(b, n)$. Finally, $\boldsymbol{G}_o$ outputs the final shape $(b, d_o)$.
+
+However, defining these transformation matrices introduces many learnable parameters, leading to high memory consumption for large inputs and outputs. To mitigate this, we apply one-rank decomposition to the input and output gates, reducing them to the product of two small rank-one matrices (see Figure \ref{fig:transformation} (b)). The final computation is as follows:
+\begin{equation}
+\resizebox{0.85\hsize}{!}{$
+\Delta \boldsymbol{W} = \boldsymbol{G}_o \boldsymbol{W}_s \boldsymbol{G}_i= (\boldsymbol{G}_{ou}\boldsymbol{G}_{od})(\boldsymbol{B}_s\boldsymbol{A}_s)(\boldsymbol{G}_{iu}\boldsymbol{G}_{id})
+\enskip,
+$}
+\end{equation}
+where the $\boldsymbol{G}_{id} \in \mathbb{R}^{1 \times d_i}$ projects down the input dimension into a lower-dimensional space, and then $\boldsymbol{G}_{iu} \in \mathbb{R}^{m \times 1}$ scales it up into the dimension that is comparable to the input dimension of the shared weights $\boldsymbol{W}_{s}$. Similarly, $\boldsymbol{G}_{od} \in \mathbb{R}^{1 \times n}$ and $\boldsymbol{G}_{ou} \in \mathbb{R}^{d_o \times 1}$ are applied to transform the output. By setting the input and output gates, the size of our shared parameters can be flexibly changed. Algorithm \ref{alg:gate_transformation} provides the pseudocode for Gate Transformation.
+
+
+% ------------ Kronecker Extension ------------
+\subsubsection{Kronecker Extension}\label{kronecker_extention}
+
+% Utilizing Gate Transformation allows us to define shared parameters of arbitrary shapes. However, low-rank decomposition may lead to information loss in both input and output transformations. 
+
+While utilizing Gate Transformation allows us to define shared parameters of arbitrary shapes, low-rank decomposition may lead to information loss in both input and output transformations.
+Another approach is to concatenate multiple small shared parameters from identical copies to form a larger shared parameter \citep{wang2024prolora,edalati2022krona}, but this limits the overall expressiveness. To address this, inspired by \citet{karimi2021compacter}, we apply Kronecker matrix multiplication to expand the dimensions of the shared matrix by integer multiples, a method we term Kronecker Extension (KE). The Kronecker product between matrices $\boldsymbol{X} \in \mathbb{R}^{m \times n}$ and $\boldsymbol{Y} \in \mathbb{R}^{p \times q}$, denoted as $\boldsymbol{X} \otimes \boldsymbol{Y} \in \mathbb{R}^{mp \times nq}$, is mathematically defined as:
+\begin{equation}
+\boldsymbol{X} \otimes \boldsymbol{Y}=\left(\begin{array}{ccc}
+x_{11} \boldsymbol{Y} & \cdots & x_{1 f} \boldsymbol{Y} \\
+\vdots & \ddots & \vdots \\
+x_{m 1} \boldsymbol{Y} & \cdots & x_{m f} \boldsymbol{Y} 
+\end{array}\right)
+\enskip,
+\end{equation}
+where $x_{ij}$ shows the element in the $i^{th}$ row and $j^{th}$ column of $\boldsymbol{X}$.
+
+We assign a module-specific kernel $\boldsymbol{K} \in \mathbb{R}^{d \times r}$ to each module in the model (see Figure \ref{fig:transformation}(c)). By applying the Kronecker product, we expand the shared parameter $\boldsymbol{A}_{s} \in \mathbb{R}^{r \times \frac{m}{k}}$ and $\boldsymbol{B}_{s} \in \mathbb{R}^{\frac{n}{k} \times r}$ to match the size $\boldsymbol{A}_t \in \mathbb{R}^{r \times m}$ and $\boldsymbol{B}_t \in \mathbb{R}^{n \times r}$ of the target module. Here, $r$ is the rank value set for the shared parameter. 
+% $d_s$ denotes the dimension of the shared parameter, and $d_t$ represents the size of the target module. 
+Finally, according to our Kronecker Extension, $\Delta \boldsymbol{W}$ is calculated as:
+\begin{equation}
+\Delta \boldsymbol{W} = (\boldsymbol{K}_B \otimes \boldsymbol{B}_s)(\boldsymbol{K}_A \otimes \boldsymbol{A}_s) \enskip,
+\end{equation}
+where $\boldsymbol{K}_B \in \mathbb{R}^{k \times 1}$ and $\boldsymbol{K}_A \in \mathbb{R}^{1 \times k}$ represent module-specific kernels for the $\boldsymbol{B}$ and $\boldsymbol{A}$ matrices in the LoRA module. Algorithm \ref{alg:kronecker_extension} provides the pseudocode for Kronecker Extension.
+
+
+

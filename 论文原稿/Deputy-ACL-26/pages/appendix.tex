@@ -1,0 +1,496 @@
+\clearpage
+\appendix
+\section*{Appendix}\label{appendix}
+
+
+% -------------------- Low-Rank Approximation --------------------
+\section{Low-Rank Approximation}\label{appendix:low_rank_approximation}
+
+We compare three representative low-rank decomposition methods to evaluate their approximation effectiveness of the pretrained model parameters:
+\textbf{(1) Singular Value Decomposition (SVD)} decomposes a matrix into the product of three matrices (U, $\Sigma$, and V), where $\Sigma$ contains the singular values. 
+\textbf{(2) Randomized SVD (RSVD)} is a randomized variant of SVD that leverages random projections to accelerate computation and significantly reduce computational complexity for large matrices. 
+\textbf{(3) Least Squares Estimation (LSE)} is an optimization-based method that minimizes the sum of squared residuals to solve for linear model parameters. For low-rank approximation, LS refines the factorized matrices by minimizing the reconstruction error and is often used in matrix completion tasks.
+
+We evaluate the above methods by comparing their total decomposition time and the average L2 norm of the reconstructed parameters. Specifically, we conduct experiments on the Llama3.2-1B and Llama2-7B models, using each method under different rank settings (i.e. 8, 16, and 32). The results are presented in Table \ref{tab:svd_result}, showing that SVD achieves the lowest L2 norm, indicating the highest approximation accuracy. RSVD, on the other hand, is the fastest among the three in terms of decomposition speed. LSE strikes a balance between the two: it achieves a similar MSE to RSVD while maintaining comparable computational efficiency. Notably, LSE computes the low-rank matrix LoRA-C directly based on existing LoRA parameters, which reduces memory usage by nearly half compared to SVD and RSVD, while maintaining competitive performance and speed.
+
+
+
+\begin{table}[ht]
+\centering
+\resizebox{0.5\textwidth}{!}{
+\begin{tabular}{l|c|rr|rr}
+\toprule
+\multirow{2}{*}{Method} & \multirow{2}{*}{Rank} & \multicolumn{2}{c}{Llama3.2-1B} & \multicolumn{2}{c}{Llama2-7B} \\
+\cmidrule(lr){3-4} \cmidrule(lr){5-6}
+ & & Time (s) & L2 Norm. & Time (s) & L2 Norm. \\
+\midrule
+SVD   & 8  & 127.2464 & 51.0261 & 1339.2912 & 98.2881 \\
+RSVD  & 8  & 1.7750    & 51.9624 & 12.4437   & 99.4124 \\
+LSE    & 8  & 4.9447   & 52.4378 & 26.9648   & 99.8048 \\
+\midrule
+SVD   & 16 & 130.3211 & 50.2135 & 1325.8284 & 97.3657 \\
+RSVD  & 16 & 3.9565   & 51.4564 & 17.0903   & 98.9753 \\
+LSE    & 16 & 6.7804   & 52.3236 & 40.4506   & 99.7291 \\
+\midrule
+SVD   & 32 & 131.8951 & 48.8511 & 1328.9537 & 95.8690 \\
+RSVD  & 32 & 12.4437  & 50.5329 & 32.6724   & 98.1833 \\
+LSE    & 32 & 12.1155  & 52.0943 & 78.6971   & 99.5780 \\
+\bottomrule
+\end{tabular}}
+\caption{Low-rank Approximation Method Performance Comparison}
+\label{tab:svd_result}
+\end{table}
+
+
+
+% -------------------- Computational Efficiency --------------------
+\section{Computational Efficiency}\label{appendix:computational_efficiency}
+% FLOPs (m,n) (n,p) = 2*m*n*p
+
+Given a large language model with $L$ transformer layers, a hidden size of $d$, a sequence length of $s$, a vocabulary size of $V$, and a batch size of $B$, the computational cost of each layer can be quantified in terms of floating-point operations (FLOPs). In the Attention layer, the projection of each matrix (i.e., Query ($Q$), Key ($K$), Value ($V$), and Output ($O$)) requires $2sd^2$ FLOPs, and the multi-head attention operation requires $4s^2d$ FLOPs. Consequently, the total FLOPs required for the Attention layer is given by:
+$C_{\text{attn}}^{\text{full}} = 8sd^2 + 4s^2d$. For the feed-forward network (FFN) layer, the Up and Gate projections require $2sd^2d_c$ FLOPs, and the Down projection requires $2sdd_c^2$ FLOPs, where $d_c$ denotes the expanded intermediate dimension. Thus, the total FLOPs required for the FFN layer is:
+$C_{\text{ffn}}^{\text{full}} = 6sdd_c$. When employing Low-Rank Adaptation (LoRA), the computational costs are reduced. Specifically, the attention layer requires $C_{\text{attn}}^{\text{lora}} = 16sdr$ FLOPs, and the FFN layer requires $C_{\text{ffn}}^{\text{lora}} = 12sr(d + d_c)$ FLOPs. Therefore, the total FLOPs of the dense model with LoRA adapters are $C_{dense} = Ls(8d^2+4sd+16dr+6dd_c+12r(d+d_c))$.
+
+
+
+For low-rank execution, the attention layer introduces $C_{\text{attn}}^{\text{lowrank}} = 8sdr$ FLOPs, while the FFN layer requires $C_{\text{ffn}}^{\text{lowrank}} = 6sr(d + d_c)$ FLOPs. Let $\{\alpha_f, \alpha_l\}$ denote the average full and low-rank execution rate for tokens in the attention layer, $\{\beta_f, \beta_l, \beta_s\}$ denote the full/low-rank/skip execution rate in the FFN layer. Note that, according to Eq. (8), we can merge the weights of LoRA-A into LoRA-C, so that we can save $\alpha_l$ FLOPs of LoRA-A for attention and $\beta_l$ FLOPs of LoRA-A for FFN. The total FLOPs required for the forward pass in the Deputy model can be expressed as:
+$C_{lorarank}=L (((1-/\frac{\alpha_l}{2})C_{attn}^{lora}+(1-/\frac{\beta_l}{2})C_{ffn}^{lora})+ [(\alpha_fC_{attn}^{full}+\alpha_lC_{attn}^{lowrank})+(\beta_fC_{ffn}^{full}+\beta_lC_{ffn}^{lowrank})])=Ls ((16((1-\frac{\alpha_l}{2})dr+12r(1-\frac{\beta_l}{2}(d+d_c)) + [(\alpha_f8d^2 +\alpha_l8dr+4sd)+(\beta_f6dd_c+\beta_l6r(d+d_c))]$ in the forward pass.
+
+For example, consider the length of input $s=1024$, and the base model is Llama 2-7B model ($L=32, d=4096, d_c=11008$) finetuned with LoRA ($r=8$). The FLOPs of the dense model are 12924.25 GFLOPS. And, the FLOPs of the Deputy model with $\alpha=\{0.5, 0.5\}, \beta=\{0.5, 0.3, 0.2\}$ are 6748.25 GFLOPs, saving about 47.79\% computation cost.
+
+% -------------------- Overhead of Decision Modules --------------------
+\section{Overhead of Decision Modules}\label{appendix:overhead_of_decision_module}
+
+\paragraph{\textbf{Training overheads}. }
+The proposed decision module and LoRA-C module demonstrate remarkable parameter efficiency. Specifically, the decision module accounts for merely 0.74\% of the pretrained model's parameters, while the LoRA-C module introduces an even smaller proportion at 0.13\%. During training with a batch size of 2, the standard LoRA approach requires 27.97GB of GPU memory, whereas our Deputy framework increases this requirement to 37.99GB, representing an additional memory overhead of approximately 10GB.
+
+\paragraph{\textbf{Inference overheads}. }
+During inference, the additional decision module and LoRA-C module introduce only 7.5 GB of extra GPU memory consumption. Particularly noteworthy is that the decision module contributes a negligible computational overhead during forward propagation, adding 2.0 GFLOPs, which only takes 0.02\% additional FLOPs.
+
+
+% 推理的时候Lora的显存消耗-deputy的显存消耗，统计alpaca数据集上alpaca的，本身参数占用=参数量*类型
+
+% \paragraph{Training memory overheads.} During inference, the additional GPU memory cost taken by decision modules is only 0.3 GB. Furthermore, Deputy requires less memory when generating each token since layers decided to be skipped are unnecessary to load into GPU memory. For example, Deputy with an acceleration rate 50\% requires only 7.4 GB when inference, significantly less than the 13.9 GB needed by an original LLM using all layers.
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\linewidth]{figures/simple_instance_heatmap.pdf}
+    \caption{Token-level routing decisions for the illustrative arithmetic query. (a) Attention layers and (b) FFN layers are visualized as $32\times\lvert\text{tokens}\rvert$ heatmaps,
+  where each cell encodes the execution mode chosen by our router.}
+    \label{fig:simple_instance_heatmap}
+\end{figure*}
+
+% -------------------- Visualization of Decision Making --------------------
+\section{Visualization of Decision Making}\label{appendix:visualization_of_decision_making}
+
+\subsection{Instance Analysis}
+To gain qualitative insight into our routing mechanism, we probe the model with the arithmetic question
+``\textit{Which one is greater in math, 9.9 or 9.11?}’’.
+The model correctly replies that \textbf{9.9 $>$ 9.11}, even though its intermediate
+difference computation is imprecise, indicating robust relational reasoning.
+
+Figure \ref{fig:simple_instance_heatmap} traces the token-level execution path across the 32-layer Llama2-7B model.
+In the self-attention stack, layers \{2, 20, 21, 27, 29\} predominantly select the low-rank approximation, while all other attention layers execute in the full
+configuration. Within the feed-forward network (FFN), the router skips entire computations in
+layers \{13, 21, 26, 28, 32\}, and prefers low-rank execution in layers \{23, 29, 30\}. These patterns clearly show an \emph{importance decay}: the deeper the layer,
+the more aggressively the router gravitates toward cheaper branches, validating our hypothesis that late-stage computations contribute less to the
+final prediction for this instance.
+
+Overall, the visualization confirms that our adaptive router can allocate computation dynamically—preserving accuracy on essential early layers while reducing redundancy in later layers—thereby achieving efficient, instance-wise
+inference.
+
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\linewidth]{figures/task_ratio_stack_bar.pdf}
+    \caption{Task decision ratio across layers. (Up): Average decisions on attention layers; (bottom) Average decisions on ffn layers.}
+    \label{fig:task_ratio_stack_bar}
+\end{figure*}
+
+\subsection{Task Decision Analysis}\label{app:task_decision_analysis}
+We utilize the trained deputy model to investigate how different layers perform across various tasks, and present the results in a proportional stacked bar chart (as shown in Figure \ref{fig:task_ratio_stack_bar}). The results demonstrate that the model's decision-making patterns are quite similar for most tasks, with layers predominantly favoring the same type of execution path. For instance, attention layers at layers \{3, 4, 22, 23, 28, 31\} exclusively employ full-parameter computation for inference. Furthermore, layers beyond the 20th tend to adopt more shortcut execution choices, specifically favoring low-rank approximation paths in attention layers while preferring both low-rank approximation paths and skip operations in FFN layers.
+
+
+
+% -------------------- Implementation Details --------------------
+\section{Implementation Details}\label{appendix:implementation_details}
+
+
+% two linear networks and an activation layer
+Since the output of the decision module is discrete and not differentiable during training. To tackle this issue, we utilize the Gumbel-Softmax \citep{jang2017categorical} reparametrization technique with Straight-Through Gradient Estimator to ensure the transformer networks can be optimized in an end-to-end fashion during training. The Gumble Softmax method samples a random noise from the gumble distribution and adds it to the softmax function, making the output of the model discrete and differentiable at the same time, which is formulated as follows:
+\begin{equation}
+\resizebox{0.85\hsize}{!}{$
+\tilde{b}_{l, i}=\frac{\exp \left(\left(\log \left(g_{l}\left(x_{l}\right)\right)_{i}+\pi_{i}\right) / \tau\right)}{\sum_{i} \exp \left(\left(\log \left(g_{l}\left(x_{l}\right)\right)_{i}+\pi_{i}\right) / \tau\right)}, i \in\{0,1,2\}\enskip.
+$} 
+\end{equation}
+
+\subsection{Training Strategy}
+\paragraph{Stage 1: Adapter Distillation. } We first perform knowledge distillation on our LoRA-C parameters to ensure they acquire feature extraction and transformation capabilities as substitutes for pretrained parameters. Specifically, we randomly select certain layers for low-rank approximation while maintaining full-parameter execution in other layers, keeping the routing unchanged. Through multiple randomized iterations, we ensure the parameters can adapt to different path combinations, thereby reducing optimization difficulty.
+
+\paragraph{Stage 2: Router Warmup. } After the LoRA-C parameters are well-trained, we proceed to jointly optimize both the LoRA-C and decision modules. This dual optimization serves two purposes: further enhancing the representational capacity of LoRA-C while training the decision module to explore optimal path combinations for achieving peak performance.
+
+\paragraph{Stage 3: Instruction Tuning. } In this final stage, we incorporate the LoRA-AB parameters into training. This enables the complete model to learn diverse path selections while simultaneously optimizing the inference paths that combine full-path, LoRA-path, and skip-path configurations to maximize overall performance.
+
+
+
+% To make the low-rank approximation matrices capable of substituting the pre-trained weights to generate the correct output and make the training stable, prior to model training, we first subject the model to knowledge distillation. Inspired by \citep{lin2021weight}, who reveals that not only the alignment of distribution of output, but the alignment of weight-grained is also beneficial for performance. Specifically, for each attention layer and feed-forward network (FFN) layer in the large language model (LLM), we aim to ensure that the output distribution of the low-rank parameter approximation closely aligns with that of the original model's corresponding layers. This alignment helps mitigate performance losses when the decision module opts for low-rank execution, thereby enhancing the final model performance. To achieve this, we propose a layer-wise knowledge distillation technique designed to align the outputs of the attention and FFN layers in the low-rank model with those of the original model. Specifically, we employ the mean squared error (MSE) loss function to quantify the discrepancies between the intermediate layer outputs of the low-rank model and the original model. Additionally, we utilize the Kullback-Leibler (KL) divergence loss to assess the probability distribution differences between the final outputs of the low-rank model and the original model. Finally, the loss function is formulated as:
+% \begin{align}
+% \sum_{s=0}^{S} \sum_{l=0}^{L} \left[ \alpha \, \text{MSE}(F^{attn}_{l,s}, f^{attn}_{l,s}) \right. \nonumber \\ 
+% \left. + \beta \, \text{MSE}(F^{ffn}_{l,s}, f^{ffn}_{l,s}) \right. \nonumber \\
+% \left. + \gamma \, \text{KL}(F^{out}_{l,s}, f^{out}_{l,s}) \right]
+% \end{align}
+% where F is the original LLM and f is the low-rank LLM, S indicates the sequence length, the L denotes the number of transformer layers, and $\alpha$, $\beta$, $\gamma$ are balance factors.
+
+
+% \begin{figure}
+%     \centering
+%     \includegraphics[width=\linewidth]{figures/layer_disllation.pdf}
+%     \caption{Caption}
+%     \label{fig:layer_disllation}
+% \end{figure}
+
+
+
+% -------------------- Experimental Details --------------------
+\subsection{Experimental Details}\label{appendix:experimental_details}
+
+\paragraph{Temperature.} We initialize the Gumbel--Softmax temperature of each decision module at $1.0$ to encourage extensive exploration during the early phase of training. The temperature is then exponentially annealed with a decay rate of $0.999$ at every training step until it reaches $0.1$.
+
+\paragraph{Training Strategy.} We employ a three-stage fine-tuning regimen: Stage~1 spans the first $400$ steps, Stage~2 covers the subsequent $400$ steps (up to step~$800$), and Stage~3 consists of all remaining steps.
+
+\paragraph{Lambda Setting.} The regularization coefficient $\lambda$ is fixed at $0$ throughout Stage~1 to facilitate the updating of LoRA-C parameters. From step~$400$ to step~$2000$, $\lambda$ is gradually increased to its target value using a cosine-annealing schedule, after which it remains constant until the end of training to achieve the desired acceleration ratio.
+
+\paragraph{Acceleration Factors.} 
+The acceleration factors $\alpha=(\alpha_f,\alpha_l)$ and $\beta=(\beta_f,\beta_l,\beta_s)$ are used to control the target compute budget of attention and FFN layers, respectively. To maintain similar acceleration effects across different settings, we select these factors based on the FLOPs analysis in Appendix \ref{appendix:computational_efficiency}, so that the expected computation matches the desired speedup target. We further sweep several candidate settings and use the main-experiment configuration as the default setting, since it achieves a favorable accuracy--efficiency trade-off. In particular, $\beta_s$ primarily determines the activation frequency of the skip branch. 
+
+\subsection{Reproduction of Baselines} 
+
+\paragraph{Shortened Llama} \citep{kim2024shortened} \footnote{\url{https://github.com/Nota-NetsPresso/shortened-llm}} prunes less important layers to compress Llama models. We employ a pruning strategy based on Taylor metrics to prune 11 layers.
+
+\paragraph{AdaInfer} \citep{fan2024notall} 
+conducts an $early-exit$ strategy to skip redundant layers. We reproduce it by utilizing Gap and Top Prob as input features and adopt an SVM as the classifier. 
+
+\paragraph{MoD} \citep{raposo2024mixture} \footnote{\url{https://github.com/astramind-ai/Mixture-of-depths}} Replace some layers with a MOD layer that only processes $top-p$ tokens based on predicted scores. We implement dynamic selections on even layers, with the number of $k$ set to 12.5\% of the sentence length. 
+
+\paragraph{D-LLM} \cite{jiang2024dllm} \footnote{\url{https://github.com/Jyk-122/D-LLM}} skips some unimportant tokens within a layer during inference. We set $\alpha$ in the loss function to 5 to balance the class loss and active loss. We apply the LoRA modules to all trainable modules. We revise the execution to support our FLOPs computation.
+
+
+% -------------------- More Experiments --------------------
+\section{More Experiments}\label{appendix:more_experiments}
+
+% \paragraph{Performance on MMLU tasks. }
+% Table \ref{tab:mmlu} presents the comparative results on the MMLU benchmark. As can be observed, Adainfer achieves the best performance, indicating that more substantial computational allocation is required to attain superior results on such challenging tasks. Furthermore, Shortened Llama attains the second-best performance, suggesting that the MMLU task is more suitable for dense computation approaches. Regarding different sparse computation models, both Deputy and MoD methods demonstrate comparable performance under equivalent computation.
+
+
+% \begin{table*}[!htb]
+% \centering
+% \resizebox{1.0\textwidth}{!}{
+% \begin{tabular}{@{}c|cc|cc|cc|cc|cc@{}}
+% \toprule
+% Dataset & \multicolumn{2}{c|}{Shortened (rm=11)} & \multicolumn{2}{c|}{Adainfer (svm)} & \multicolumn{2}{c|}{MoD} & \multicolumn{2}{c|}{D-LLM} & \multicolumn{2}{c}{Deputy} \\
+
+% \midrule
+% MMLU & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ & Acc. $\uparrow$ & FLOPs$\downarrow$ \\
+% \midrule
+% humans. & \cellcolor{grey}\underline{35.52} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\textbf{37.94} & \cellcolor{lightgreen}1481.39 (0.87) & \cellcolor{lightgreen}24.10 & \cellcolor{lightgreen}\textbf{993.83 (0.59)} & \cellcolor{lightgreen}24.27 & \cellcolor{lightgreen}1537.73 (0.91) & \cellcolor{skyblue}24.29 & \cellcolor{skyblue}\underline{1067.44 (0.63)} \\
+% stem. & \cellcolor{grey}\underline{28.04} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\textbf{33.33} & \cellcolor{lightgreen}1579.06 (0.93) & \cellcolor{lightgreen}24.26 & \cellcolor{lightgreen}\textbf{1025.58 (0.60)} & \cellcolor{lightgreen}23.98 & \cellcolor{lightgreen}1543.16 (0.91) & \cellcolor{skyblue}21.47 & \cellcolor{skyblue}\underline{1036.24 (0.61)} \\
+% social. & \cellcolor{grey}\underline{38.06} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\textbf{43.71} & \cellcolor{lightgreen}1569.97 (0.93) & \cellcolor{lightgreen}24.15 & \cellcolor{lightgreen}\textbf{1028.21 (0.61)} & \cellcolor{lightgreen}23.92 & \cellcolor{lightgreen}1545.84 (0.91) & \cellcolor{skyblue}22.00 & \cellcolor{skyblue}\underline{1034.75 (0.61)} \\
+% other. & \cellcolor{grey}\underline{41.00} & \cellcolor{grey}1121.52 (0.66) & \cellcolor{lightgreen}\textbf{43.71} & \cellcolor{lightgreen}1593.63 (0.94) & \cellcolor{lightgreen}24.53 & \cellcolor{lightgreen}\underline{1041.63 (61)} & \cellcolor{lightgreen}24.78 & \cellcolor{lightgreen}1544.57 (0.91) & \cellcolor{skyblue}25.36 & \cellcolor{skyblue}\textbf{1033.26 (0.61)} \\
+
+% \bottomrule
+% \end{tabular}}
+% \caption{Results of Zero-shot performance and PPL on Llama 2-7B in Deputy and baselines on various benchmarks. We report the accuracy and average FLOPs. \textbf{Boldface} indicates the best performance, and the \underline{underline} refers to the sub-optimal performance.}
+% \label{tab:mmlu}
+% \end{table*}
+
+
+
+\paragraph{Ablation Study on Initialization of Decision Module. }
+We investigated the impact of three different initialization methods for the decision module on model performance. Specifically, (1) \textit{\textbf{uniform}} initializes the decision module using a Kaiming uniform initialization mechanism, ensuring an equal probability of activation for each decision. (2) \textit{\textbf{Full-oriented}} aims to bias the model towards executing the full parameters initially. (3) \textit{\textbf{Low-rank-oriented}} is designed to prioritize the low-rank path to achieve significant acceleration early in the training process. The results are presented in the corresponding Figure \ref{fig:train_loss_line}, indicating that the \textit{\textbf{low-rank-oriented}} can achieve the lowest training loss at the end, which means it can update the low-rank weights more stably and quickly to fit different execution combinations.
+
+\begin{figure}[htb]
+    \centering
+    \includegraphics[width=\linewidth]{figures/train_loss_curves.pdf}
+    \caption{Training loss curve under different initialization methods.}
+    \label{fig:train_loss_line}
+\end{figure}
+
+
+
+
+\paragraph{Ablation Study on Domain Decision}
+In Section \ref{app:task_decision_analysis} and Figure \ref{fig:task_ratio_stack_bar}, we observe that the execution pattern across layers is relatively consistent for different tasks. Moreover, for a subset of layers, the decision modules tend to output highly similar decisions for most tokens within the same input. This suggests that, when the majority of tokens already select the same branch, we can approximate token-wise routing by enforcing a unified decision for the entire layer, thereby reducing indexing and batching overhead. 
+
+To study this effect, we introduce a \emph{domain ratio} threshold $\rho \in \{0.6, 0.7, 0.8, 0.9\}$: if more than $\rho$ of the tokens in a layer select the same decision, we force all tokens in that layer to follow this dominant branch. As shown in Table \ref{tab:ablation_domain_ratio}, the original adaptive token-wise routing (``Adaptive'') achieves the best average accuracy, while the average perplexity improves as the domain ratio decreases (i.e., more aggressive unification), with $\rho=0.6$ obtaining the lowest PPL. However, the adaptive setting provides a better overall trade-off between accuracy, perplexity, and computational cost, and thus we adopt adaptive token routing as our default configuration.
+
+\begin{table}[h]
+\centering
+\resizebox{0.5\textwidth}{!}{
+\begin{tabular}{c|c|c|c}
+\toprule
+Domain Ratio & Avg. Acc. $\uparrow$ & Avg. PPL $\downarrow$ & Avg. FLOPs $\downarrow$ \\
+\midrule
+$\ge$ 0.6 & 44.00 & \textbf{118.67} & 1102.31 \\
+$\ge$ 0.7 & 44.21 & \underline{122.38} & 1100.06 \\ 
+$\ge$ 0.8 & \underline{44.32} & 139.35 & 1098.68 \\ 
+$\ge$ 0.9 & 44.31 & 144.40 & \underline{1095.96} \\ 
+\midrule
+Adaptive & \textbf{44.58} &  170.47 & \textbf{1050.57} \\
+\bottomrule
+\end{tabular}}
+\caption{Ablation study on the domain ratio threshold for layer-wise decision unification.}
+\label{tab:ablation_domain_ratio}
+\end{table}
+
+
+% -------------------- Throughput Analysis and Practical Overhead --------------------
+\section{Throughput Analysis and Practical Overhead}\label{appendix:throughput_analysis}
+
+To complement the FLOP-based analysis in Appendix \ref{appendix:overhead_of_decision_module}, we additionally report decoding throughput, measured in tokens per second on an A100 GPU under the standard experimental setting. The results are shown in Table~\ref{tab:throughput_a100}, where we compare Deputy with the static LoRA baseline and dynamic baselines including AdaInfer, MoD, and D-LLM.
+
+As shown in Table \ref{tab:throughput_a100}, Deputy achieves competitive throughput among dynamic methods. On \textsc{Alpaca}, Deputy reaches 1010.47 tokens/s, comparable to AdaInfer (1010.78) and higher than D-LLM (587.50), while remaining below MoD (1290.79) and LoRA (1573.00). On \textsc{SAMSum}, Deputy achieves 2953.28 tokens/s, outperforming AdaInfer (2277.38) and D-LLM (1745.43), though still below MoD (3700.67) and LoRA (4598.91). These results indicate that Deputy maintains a competitive practical throughput while preserving the accuracy--efficiency trade-off shown in the main paper.
+
+We also note that, although Deputy reduces FLOPs, dynamic token-wise routing introduces additional system overhead in practice. Input-dependent branch decisions lead to irregular GPU execution, such as control-flow divergence and extra gather/scatter operations, so FLOP reduction does not always translate into proportional wall-clock speedup. This is a common challenge for dynamic inference methods. Further system-level optimizations, such as token grouping or branch-wise sharding, are promising directions for future work.
+
+
+\begin{table}[t]
+\centering
+\caption{Decoding throughput (tokens/s, higher is better) measured on an A100 GPU.}
+\label{tab:throughput_a100}
+\begin{tabular}{l|cc}
+\toprule
+\textbf{Method} & \textbf{Alpaca} & \textbf{SAMSum} \\
+\midrule
+LoRA ($r{=}8$) & 1573.00 & 4598.91 \\
+\midrule
+AdaInfer       & 1010.78 & 2277.38 \\
+MoD            & 1290.79 & 3700.67 \\
+D-LLM          &  587.50 & 1745.43 \\
+Deputy         & 1010.47 & 2953.28 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+% -------------------- Preliminary --------------------
+\section{Preliminary}
+
+% -------------------- Token-wise Skip --------------------
+\subsection{Token-wise Redundancy}
+
+During the inference process of Large Language Models (LLMs), not all tokens carry equal importance. Function words with less semantic content (such as articles) and punctuation marks often exhibit a certain degree of redundancy. Studies suggest that pruning these tokens has a negligible impact on the model's final performance \citep{jiang2024dllm}.
+
+Furthermore, the importance of the same token varies significantly across different layers of the LLM. As shown in Figure \ref{fig:token_importance}, we calculated the cosine similarity between the input and output representations of various tokens across different layers of the model. 
+It can be observed that for the first two layers and the final layer, the similarity scores for all tokens are relatively low. This indicates that these layers are responsible for actively processing and transforming token features, which is critical for maintaining model performance.
+
+Conversely, in the deeper layers (particularly the middle-to-late layers), the cosine similarity for tokens tends to increase universally. High similarity implies minimal changes in representation, suggesting that these layers are highly redundant for most tokens. Consequently, tokens in these layers can be considered of low importance, allowing for computational skipping. 
+Notably, for certain specific tokens (such as the period shown in the figure), the similarity remains high across almost all layers, implying that computations for such tokens can be safely skipped throughout the network.
+
+In summary, to accelerate model inference and reduce unnecessary computational overhead, it is feasible to dynamically select important tokens for execution at each layer while skipping less significant ones.
+
+\begin{figure*}
+    \centering
+    \includegraphics[width=\linewidth]{figures/token_importance.pdf}
+    \caption{Token similarity across layers.}
+    \label{fig:token_importance}
+\end{figure*}
+
+\subsection{KV Cache}\label{sec:kv_cache}
+
+The KV cache stores key ($K$) and value ($V$) representations from previous self-attention computations, enabling efficient reuse during inference. 
+% This strategy avoids redundant recalculations for earlier tokens, thereby improving the inference speed. 
+The attention score is computed using Attention $(Q, K_{\text{cache}}^{(t)}, V_{\text{cache}}^{(t)} )$, where $Q$ is the query for the current token. At each time step $t$, the cache is updated as:
+\begin{equation}
+\resizebox{0.87\hsize}{!}{$
+K_{\text{cache}}^{(t)}=[K_{\text{cache}}^{(t-1)};K^t],\, V_{\text{cache}}^{(t)}=[V_{\text{cache}}^{(t-1)};V^t]\enskip,
+$}
+\end{equation}
+where $K^{t}$ and $V^{t}$ are the key and value of the current token. 
+% This mechanism enhances computational efficiency and accelerates token generation.
+
+However, existing conditional computation methods face two critical challenges when handling KV cache: (1) During batch processing, the \textbf{inconsistent number of processed tokens} across sequences within the same batch, which is caused by varying decisions from the decision module, significantly hinders efficient batch processing and KV cache storage. (2) The KV cache of initially \textbf{skipped tokens is not preserved,} which prevents subsequent tokens from attending to them. This limitation proves particularly detrimental for tokens with long-range dependencies, ultimately compromising model performance \citep{luo2025adaptive}.
+
+
+% introduce low rank adaptation
+\subsection{Low-Rank Adaptation}
+
+Low-Rank Adaption (LoRA) is a popular Parameters-Efficient Fine-Tuning (PEFT) method to fine-tune the LLMs. It introduces two low-rank matrices, $\mathbf{A} \in \mathbb{R}^{r \times m}$ and $\mathbf{B} \in \mathbb{R}^{n \times r}$ to approximate the update matrix $\Delta \mathbf{W} \in \mathbb{R}^{m \times n}$ for the weight matrix of each module $\mathbf{W}$. In this approach, the original weight matrix $\mathbf{W}$ remains frozen, while only $\Delta \mathbf{W}$, represented by the product $\mathbf{A}\mathbf{B}$, is updated. The forward computation can be expressed as:
+\begin{equation}
+f(\mathbf{x}) = (\mathbf{W} + \Delta \mathbf{W}) \mathbf{x} = \mathbf{W} \mathbf{x} + \mathbf{BA} \mathbf{x} \enskip.
+\end{equation}
+Given that the rank $r$ is shared across layers and is typically much smaller than the dimension $d$, the computational cost is significantly reduced from $\mathcal{O}(d^2)$ to $\mathcal{O}(2dr)$. This optimization can reduce the trainable parameters during the learning process. 
+Typically, the matrix $\mathbf{A}$ is initialized by a Gaussian distribution with a small standard deviation, and $\mathbf{B}$ is initialized as a zero matrix. Hence, at the beginning of fine-tuning, the model behaves identically to the pre-trained model.
+
+% -------------------- LLMs Architecture --------------------
+\subsection{LLMs Architecture}\label{background}
+In natural language processing tasks, a sequence of words is first transformed into a sequence of tokens, denoted as $X = (x^1, x^2, \dots, x^n)$ via a tokenization process. These tokens are then processed in an autoregressive manner by the LLM, to predict the subsequent token $x^{n+1}$. Formally, the inference procedure of an LLM can be expressed as:
+\begin{equation}
+\resizebox{0.87\hsize}{!}{$
+x^{n+1} = f_{\text{head}} \circ f_L \circ f_{L-1} \circ \cdots \circ f_1 \circ f_{\text{embed}}(X) \enskip,
+$}
+\end{equation}
+where $L$ represents the total number of transformer layers, $f_{\text{embed}}$ denotes the word embedding function, and $f_{\text{head}}$ corresponds to the classification head.
+
+\paragraph{\textbf{Transformer Layer.}}
+Each transformer layer in a decoder-only LLM comprises a Multi-Head self-Attention (MHA) mechanism followed by a Feed-Forward Network (FFN). The computation for the $l$-th transformer layer can be defined as:
+\begin{eqnarray}
+    h_l^n &=& \text{MHA}(x_l^n) + x_l^n\enskip,\\
+    x_{l+1}^n &=& \text{FFN}(h_l^n) + h_l^n\enskip,
+\end{eqnarray}
+where $x_l^n$ represents the embedding of the $n$-th token at the $l$-th transformer layer, and $h_l^n$ denotes the output of the MHA mechanism. 
+
+\paragraph{\textbf{Self-Attention Mechanism.}}
+The Self-Attention (SA) mechanism enables each token in a sequence to selectively attend to other tokens, thereby capturing rich contextual dependencies. Each token generates a query (Q), a key (K), and a value (V) vector from $\mathbf{W}_Q, \mathbf{W}_K, \text{and} \mathbf{W}_V$. The attention scores are calculated by the scaled dot-product formulation:
+\begin{equation}
+\resizebox{0.85\hsize}{!}{$
+    \text{SA}(X) = \operatorname{Softmax}\left(\frac{x_{l,i}^n \circ \mathbf{W}_Q \circ (X \circ \mathbf{W}_K)^T}{\sqrt{d}} + M\right) \circ X \circ \mathbf{W}_V \enskip,
+$}
+\end{equation}
+where $X = (x_{l,i}^1, x_{l,i}^2, \dots, x_{l,i}^n)$ represents the input feature sequence, $d$ is the dimensionality of each head, $M$ is the causal attention mask, and $(\cdot)^T$ denotes the transpose operation.
+
+To capture features from multiple representation subspaces, the multi-head self-attention (MHA) mechanism aggregates the outputs computed over \(h\) heads:
+\begin{equation}
+\resizebox{0.85\hsize}{!}{$
+    \text{MHA}(x_l^n) = \operatorname{Concat}\left(\text{SA}(x_{l,1}^n), \dots, \text{SA}(x_{l,h}^n)\right) \circ \mathbf{W}_O \enskip,
+$}
+\end{equation}
+where $\mathbf{W}_O$ refers to the output matrix for the MHA. The MHA mechanism essentially concatenates the outputs of self-attention operations applied to the token embeddings divided into $h$ heads, $\{x_{l,i}^n\}_{i=1}^h$.
+
+\paragraph{\textbf{Feed-Forward Network.}}
+The Feed-Forward Network (FFN) consists of multiple linear layers interspersed with activation functions following the MHA layer. It is formally defined as:
+\begin{equation}
+\resizebox{0.85\hsize}{!}{$
+    \text{FFN}(x_{l,i}^n) = \mathbf{W}_{\text{down}} \circ \left(\operatorname{act}(\mathbf{W}_{\text{gate}} \circ x_{l,i}^n) * (\mathbf{W}_{\text{up}} \circ x_{l,i}^n)\right)\enskip,
+$}
+\end{equation}
+where $\mathbf{W}_{\text{down}}$, $\mathbf{W}_{\text{gate}}$, and $\mathbf{W}_{\text{up}}$ are learnable parameter matrices, and $\operatorname{act}(\cdot)$ represents an activation function.
+
+
+
+
+% -------------------- llm versions --------------------
+\section{LLM versions}\label{appendix:LLM}
+We provide the Hugging Face link of LLMs used in the experiment: 
+Llama 2-7B \footnote{\url{https://huggingface.co/meta-llama/Llama-2-7b}}, 
+Llama 3-8B \footnote{\url{https://huggingface.co/meta-llama/Meta-Llama-3.1-8B}}, 
+Llama 3.2-1B \footnote{\url{https://huggingface.co/meta-llama/Llama-3.2-1B}},
+Llama 1-13B \footnote{\url{https://huggingface.co/yahma/llama-13b-hf}}. 
+% and Qwen2.5-7B \footnote{\url{https://huggingface.co/Qwen/Qwen2.5-7B-Instruct}}.
+
+
+% -------------------- software --------------------
+\section{Software and hardware configuration}\label{appendix:software}
+Our experiments were conducted on a high-performance computing server equipped with an Intel\textregistered\ Xeon\textregistered\ Platinum 8358P processor (128 cores at 2.60 GHz), 1 TB of RAM for memory-intensive operations, and NVIDIA\textregistered\ A100 Tensor Core GPUs with 80~GB HBM2 memory. The software stack comprised PyTorch 2.1.2 with CUDA 12.3 acceleration, complemented by the Transformers library (v4.41.0) and PEFT (v0.11.1) for parameter-efficient fine-tuning, and the thop library \footnote{\url{https://github.com/Lyken17/pytorch-OpCounter}} for FLOPs measurement, all running on an Ubuntu 20.04 LTS operating system. 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+% \section{Token-Level Hybrid KV Cache with LoRA Compression}\label{sec:hybrid-kv-cache}
+% %--------------------------------------------------------------------
+
+% Let a Transformer layer operate on hidden vectors
+% $\mathbf{h}_t\in\mathbb{R}^{d}$, $t\!=\!1,\dots,L$,
+% with query / key / value projections. For compactness we omit bias terms: $\mathbf{W}_Q, 
+% \mathbf{W}_K,\mathbf{W}_V\in\mathbb{R}^{d\times d}$.
+% \[
+% \mathbf{q}_t = \mathbf{W}_Q^\top \mathbf{h}_t ,\quad
+% \mathbf{k}_t = \mathbf{W}_K^\top \mathbf{h}_t ,\quad
+% \mathbf{v}_t = \mathbf{W}_V^\top \mathbf{h}_t .\quad
+% \]
+
+% \paragraph{LoRA Factorization.}
+% In the low-rank execution branch, $\mathbf{W}_K=\mathbf{B}_K\mathbf{\hat{C}}_K^\top,$, we denote the $\mathbf{U}_K \;=\; \mathbf{B}_K^\top\!$ as the \emph{down-proj} matrix and $\mathbf{V}_K \;=\; \mathbf{\hat{C}}_K$ as the \emph{up-proj} matrix, (and analogously for $\mathbf{W}_V$ with
+% $\mathbf{U}_V,\,\mathbf{V}_V$). The pair $(\mathbf{U}_K,\mathbf{V}_K)$ will serve as rank-$r$
+% \emph{compression / reconstruction} operators inside the cache.
+
+% \paragraph{Routing.}
+% A lightweight gating network predicts, for every incoming token~$t$, a binary routing decision
+% \[
+% \underbrace{\delta_t^{\textsc{F}}\in\{0,1\}}_{\text{FULL}}
+% \;+\;
+% \underbrace{\delta_t^{\textsc{R}}\in\{0,1\}}_{\text{LOW}}
+% \;=\;1.
+% \]
+% Tokens with $\delta_t^{\textsc F}\!=\!1$ are cached in the \emph{full} $d$-dimensional space, whereas tokens with $\delta_t^{\textsc R}\!=\!1$ are stored in a reduced $r$-dimensional subspace.  Define the index sets
+% $\mathcal{F}\!=\!\{t\mid\delta_t^{\textsc F}\!=\!1\}$ and
+% $\mathcal{R}\!=\!\{t\mid\delta_t^{\textsc R}\!=\!1\}$ with
+% $|\mathcal{F}|\!=\!L_F$ and $|\mathcal{R}|\!=\!L_R$,
+% $L_F+L_R=L$.
+
+% \paragraph{Cache layout.}
+% \[
+% \mathbf{K}^{\textsc{F}}\!=
+% \bigl[\mathbf{k}_t\bigr]_{t\in\mathcal{F}}
+% \in\mathbb{R}^{L_F\times d},
+% \mathbf{K}^{\textsc{R}}\!=
+% \bigl[\underbrace{\mathbf{V}_K^\top\mathbf{h}_t}_{\in\mathbb{R}^{r}}\bigr]_{t\in\mathcal{R}}
+% \in\mathbb{R}^{L_R\times r},
+% \]
+% and likewise
+% $\mathbf{V}^{\textsc{F}}\!\in\!\mathbb{R}^{L_F\times d}$,
+% $\mathbf{V}^{\textsc{R}}\!\in\!\mathbb{R}^{L_R\times r}$.
+% \emph{No} reconstruction to $d$ dimensions occurs at cache time.
+
+% \paragraph{Hybrid attention.}
+% For a query token~$\tau$ we first compute $\mathbf{q}_\tau \!=\! \mathbf{W}_Q^\top\mathbf{h}_\tau \in\mathbb{R}^{d}$ and its compressed counterpart $\mathbf{q}_\tau^{\textsc{R}} \!=\! \mathbf{U}_K^\top\mathbf{q}_\tau \in\mathbb{R}^{r}$. The concatenated attention logits read
+% \begin{equation}
+% \label{eq:hybrid-logits}
+% \resizebox{0.87\hsize}{!}{$
+% \ell_\tau \;=\;
+% \Bigl[
+%   \underbrace{\tfrac{1}{\sqrt{d}}
+%    \mathbf{q}_\tau^{\!\top}\,(\mathbf{K}^{\textsc{F}})^\top}_{L_F\text{ FULL}},
+%   \;
+%   \underbrace{\gamma\cdot
+%    \tfrac{1}{\sqrt{r}}
+%    (\mathbf{q}_\tau^{\textsc{R}})^{\!\top}\,(\mathbf{K}^{\textsc{R}})^\top}_{L_R\text{ LOW}}
+% \Bigr]\!,
+% $}
+% \end{equation}
+% where the scalar $\gamma$ aligns the variance of the two logit blocks.\footnote{We estimate $\gamma$ on a small calibration set so that $\operatorname{std}(\ell^{\textsc F})\!\approx\! \operatorname{std}(\ell^{\textsc R})$.} Softmax across the concatenated vector produces weights $\boldsymbol{\alpha}_\tau^{\textsc{F}}\!\in\!\mathbb{R}^{L_F}$ and $\boldsymbol{\alpha}_\tau^{\textsc{R}}\!\in\!\mathbb{R}^{L_R}$. The context vector becomes
+% \begin{equation}
+% \label{eq:hybrid-context}
+% \mathbf{z}_\tau \;=\;
+% \underbrace{%
+%   \bigl(\boldsymbol{\alpha}_\tau^{\textsc{F}}\bigr)^\top\mathbf{V}^{\textsc{F}}
+% }_{\text{full path}}
+% \;+\;
+% \underbrace{%
+%   \Bigl[\bigl(\boldsymbol{\alpha}_\tau^{\textsc{R}}\bigr)^\top
+%   \mathbf{V}^{\textsc{R}}\Bigr]
+%   \mathbf{U}_V^\top
+% }_{\text{low path $\rightarrow d$}}.
+% \end{equation}
+% Equations~\eqref{eq:hybrid-logits}–\eqref{eq:hybrid-context} recover standard dot-product attention when $\mathcal{R}\!=\!\varnothing$ and reduce to a purely low-rank variant when $\mathcal{F}\!=\!\varnothing$.
+
+% \paragraph{Memory footprint.}
+% Compared with the baseline $2Ld$ parameters cached per layer (keys $+$ values), the hybrid scheme stores
+% \begin{equation}
+% \resizebox{0.87\hsize}{!}{$
+% M_{\text{hyb}}
+% \;=\;
+% 2\bigl(L_F d + L_R r\bigr)
+% \;=\;
+% 2Ld\!\left(
+%   p + (1-p)\,\tfrac{r}{d}
+% \right),
+% p=\tfrac{L_F}{L},
+% $}
+% \end{equation}
+% yielding a linear trade-off controlled by the router.
+% % With $d\!=\!128$, $r\!=\!8$ and $p\!=\!0.5$
+% % we reduce KV-cache memory by \,$50\%$.

@@ -1,0 +1,539 @@
+\appendix
+\section*{Appendix}
+
+\section{Observations}
+
+We also adopt Taylor score and $\Delta\mathrm{PPL}$ as the evaluation metric on the Llama2-7B model, and compute the layer-importance distributions on the WikiText-2 and PTB datasets. The results are shown in \Cref{fig:observation_1_2} and \Cref{fig:observation_1}. They reveal that the estimated importance of different layers varies dramatically when different metrics are used (Taylor score vs. $\Delta\mathrm{PPL}$). Moreover, the importance of each layer also differs across evaluation datasets (WikiText-2 vs. PTB). These phenomena further corroborate Observation \ref{obs:observation_1}: as the input and evaluation metric change, the importance of model layers also shifts, which calls for a dynamic layer-pruning scheme that can adapt to different inputs.
+
+
+\begin{figure}[!h]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/layer_rank_violin_wikitext2.pdf}
+\caption{
+Input-dependent layer importance ranking distributions across different inputs on the WikiText-2 datasets. The chart shows how layer rankings vary significantly across inputs, demonstrating the necessity for dynamic pruning decisions. % taylor
+}
+\label{fig:observation_1}
+\end{figure}
+
+\begin{figure}[!h]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/layer_rank_violin_ptb_ppl.pdf}
+\caption{
+Input-dependent layer importance ranking distributions across different inputs on the PTB datasets. The chart shows how layer rankings vary significantly across inputs, demonstrating the necessity for dynamic pruning decisions. % ppl
+}
+\label{fig:observation_1_3}
+\end{figure}
+
+
+% -------------------- Prior Indicators and Normalization --------------------
+\section{Prior Indicators and Normalization}\label{app:prior-normalization}
+We consider $L$ transformer layers and $M$ prior indicators that estimate per-layer importance.
+Let $x_{l,m}$ denote the raw score of indicator $m\in\{1,\dots,M\}$ on layer $l\in\{1,\dots,L\}$.
+Different indicators can have heterogeneous scales and tails (e.g., perplexity gaps versus gradient norms), so we map them to a common, robust scale before fusion. Our pipeline has four steps, and each step is applied per indicator $m$ across layers $l$.
+
+\paragraph{(i) Direction unification.}
+Ensure ``larger $\Rightarrow$ more important'' for every indicator:
+\begin{itemize}
+\item \textbf{$\Delta$PPL}: $x_{l,\text{ppl}} := \max\{0,\, \mathrm{PPL}_{\text{skip}(l)}-\mathrm{PPL}_{\text{full}}\}$.
+\item \textbf{Taylor/Fisher/GradNorm}: already positively oriented; clip to nonnegative.
+\item \textbf{Cosine similarity}: convert to \emph{dissimilarity}
+$d_{l,\cos}:=1-\cos(\cdot,\cdot)\in[0,2]$ and set $x_{l,\cos}:=d_{l,\cos}$.
+\end{itemize}
+
+\paragraph{(ii) Heavy-tail stabilization.}
+For heavy-tailed indicators (typically $\Delta$PPL and Taylor/Fisher/GradNorm),
+apply a monotone variance–stabilizing transform, e.g.,
+\begin{equation}
+\tilde{x}_{l,m} \;=\; \log\!\bigl(1 + x_{l,m}\bigr)
+\quad\text{(or Box--Cox: }\tilde{x}_{l,m} = \tfrac{x_{l,m}^{\lambda}-1}{\lambda},~\lambda\in[0.2,0.5]\text{)}.
+\end{equation}
+For cosine dissimilarity, we typically use the identity: $\tilde{x}_{l,\cos} := x_{l,\cos}$.
+
+\paragraph{(iii) Robust standardization and outlier control.}
+Compute a robust $z$-score using median and interquartile range (IQR) across layers:
+\begin{equation}
+z_{l,m} \;=\; \frac{\tilde{x}_{l,m} - \mathrm{median}_l(\tilde{x}_{l,m})}
+{\mathrm{IQR}_l(\tilde{x}_{l,m}) + \varepsilon},
+\qquad \mathrm{IQR} := Q_{75}-Q_{25},~\varepsilon>0.
+\end{equation}
+Optionally winsorize: $z_{l,m}\leftarrow \mathrm{clip}(z_{l,m},-c,c)$ with $c\in[2.5,3.5]$.
+
+\paragraph{(iv) Unit-interval mapping.}
+Map $z_{l,m}$ to a comparable, dimensionless score $u_{l,m}\in(0,1)$.
+We use rank normalization (scale-free and robust):
+\begin{equation}
+u_{l,m} \;=\; \frac{1+\mathrm{rank}_l(z_{l,m})}{L+1}
+\quad\in(0,1),
+\end{equation}
+or, alternatively, a temperature-controlled sigmoid
+$u_{l,m}=\sigma\!\bigl(z_{l,m}/\tau\bigr)$ with $\tau\in[1,2]$.
+
+\vspace{0.25em}
+\noindent
+The above yields $M$ normalized importance profiles $\{u_{\cdot,m}\}_{m=1}^M$.
+
+\subsection{Indicator-specific recipes}
+\label{sec:indicator-recipes}
+\paragraph{A. $\Delta$PPL (skip-induced perplexity increase).}
+\begin{align}
+\Delta\mathrm{PPL}_l &= \max\{0,\,\mathrm{PPL}_{\text{skip}(l)}-\mathrm{PPL}_{\text{full}}\}, \\
+u_{l,\text{ppl}} &= \mathrm{RankNorm}\!\Bigl(\mathrm{RobustZ}\bigl(\log(1+\Delta\mathrm{PPL}_l)\bigr)\Bigr).
+\end{align}
+This emphasizes layers whose removal most degrades language modeling quality while suppressing magnitude outliers.
+
+\paragraph{B. Taylor/Fisher/gradient-norm importance.}
+\begin{align}
+u_{l,\text{taylor}} &= \mathrm{RankNorm}\!\Bigl(\mathrm{RobustZ}\bigl(\log(1+\mathrm{Score}^{\text{taylor}}_l)\bigr)\Bigr).
+\end{align}
+Any nonnegative saliency-like score (e.g., first-order Taylor, Fisher diagonal, $\ell_2$ gradient norm) fits this template.
+
+\paragraph{C. Cosine-similarity based discrepancy.}
+Let $s^{\text{full}}_l$ and $s^{\text{skip}(l)}_l$ be per-layer summary representations (or outputs) from the full and ``skip-$l$'' forward passes, respectively. Define the cosine dissimilarity
+$d_l = 1 - \cos\bigl(s^{\text{skip}(l)}_l,\, s^{\text{full}}_l\bigr)$ and set
+\begin{align}
+u_{l,\cos} &= \mathrm{RankNorm}\!\Bigl(\mathrm{RobustZ}(d_l)\Bigr).
+\end{align}
+This treats larger representational deviation as higher importance.
+
+
+
+% -------------------- Implementation --------------------
+\section{Implementation}\label{app:implementation}
+
+\subsection{Decision Module Design}\label{app:decison_module}
+We implement the Decision Module as a lightweight two-layer MLP (Linear--SiLU--Linear). For each inference step, the module produces a real-valued score for every intermediate Transformer block. We optionally normalize the scores with a softmax to obtain a distribution over candidate blocks, and deterministically activate the top-$k$ blocks to form a binary execution mask $M\in\{0,1\}^{L}$ over layers (excluding the always-executed first and last blocks). The resulting mask is used to gate computation via the layer-skipping mechanism described in \Cref{sec:layer_skipping} yielding dynamic-depth inference without altering tensor shapes. Batched inference introduces heterogeneous execution paths across requests. To efficiently support this setting, we process each block on a per-layer sub-batch: at block $\ell$, we gather only the requests with $M_\ell=1$ and run the block on this active subset, while skipping the block for the inactive requests. This grouping-by-mask strategy preserves correctness while reducing wasted computation under mixed routing decisions within the same batch.
+
+
+% inference details
+\subsection{Inference overhead}\label{app:inferenece_overhead}
+
+% decision module的flops的理论分析
+We first analyze the theoretical latency of the Decision Module. We denote by $d$ the hidden size, by $d_c$ the MLP intermediate size (for Llama-7B, $d_c=11008$ when $d=4096$), by $T$ the input length, by $L$ the total number of transformer layers, by $I$ the number of ignored (fixed) layers in the router, by $r$ the hidden width of the Decision Module MLP, by $B$ the batch size, and by $b\in(0,1]$ the budget parameter that controls the effective fraction of active layers. The Decision Module takes an input $x\in\mathbb{R}^{B\times T\times d}$ and applies two linear layers token-wise, $d\to r$ and $r\to(L-I)$, followed by a softmax and Top-$k$ whose FLOPs are negligible compared to the dense matrix multiplications. Counting one multiply–add as $2$ FLOPs, its cost is approximated by \[ F_{\mathrm{DM}} \approx 2BTdr + 2BTr(L-I). \] For the backbone transformer, let $F_{\text{layer}}$ denote the FLOPs of a single decoder layer with hidden size $d$ and sequence length $T$. A Llama-style decoder layer has: three projections $Q,K,V$ with cost $3\times 2Td^2 = 6Td^2$, one output projection with cost $2Td^2$, attention score/product $QK^\top$ and $AV$ with cost approximately $4T^2d$, and an MLP with architecture $d\to d_c\to d$, whose two linear layers cost $2Td d_c + 2T d_c d = 4T d d_c$. Thus the corrected per-layer FLOPs with $d\to d_c\to d$ are \[ F_{\text{layer}} \approx (6Td^2 + 2Td^2) + 4T^2d + 4Td d_c = 8Td^2 + 4T^2d + 4Td d_c. \] Executing all $L$ layers (no skipping) costs \[ F_{\text{full}} \approx L F_{\text{layer}} = L\bigl(8Td^2 + 4T^2d + 4Td d_c\bigr). \] 
+
+The router converts the budget $b$ into a Top-$k$ via $k(b) = bL - I$ (clamped to $[1, L-I]$), so that roughly $bL$ out of the $L$ layers are effectively active (the $I$ ignored layers are always run and about $k(b)$ of the remaining $L-I$ layers are selected). Accordingly, the backbone FLOPs under budget $b$ are approximated as \[ F_{\text{model}}(b) \approx b F_{\text{full}} = bL\bigl(8Td^2 + 4T^2d + 4Td d_c\bigr). \] The relative FLOPs overhead of the Decision Module at budget $b$ is then \[ \rho(b) \approx \frac{F_{\text{DM}}}{F_{\text{DM}} + F_{\text{model}}(b)} \approx \frac{F_{\text{DM}}}{bL\bigl(8Td^2 + 4T^2d + 4Td d_c\bigr)}, \] where the second approximation uses that $F_{\text{DM}}\ll F_{\text{model}}(b)$ in practice. 
+
+Instantiating with the configuration $L = 32$, $d = 4096$, $d_c = 11008$ (Llama-7B MLP), $T = 1024$, $r = 32$, $I = 2$, $B = 1$, we obtain for the Decision Module $F_{\text{DM}} \approx 2\cdot 1\cdot 1024\cdot 4096\cdot 32 + 2\cdot 1\cdot 1024\cdot 32\cdot(32-2) = 270{,}401{,}536 \approx 2.70\times 10^8.$ For a single transformer layer the corrected cost is $ F_{\text{layer}} \approx 8\cdot 1024\cdot 4096^2 + 4\cdot 1024^2\cdot 4096 + 4\cdot 1024\cdot 4096\cdot 11008 \approx 339{,}302{,}416{,}384 \approx 3.39\times 10^{11}$. 
+Under budget $b=0.875$, the backbone FLOPs are \[ F_{\text{model}}(0.875) \approx 0.875\cdot F_{\text{full}} \approx 9{,}500{,}467{,}658{,}752 \approx 9.50\times 10^{12}, \] giving a Decision Module FLOPs ratio of \[ \rho(0.875) \approx \frac{F_{\text{DM}}}{F_{\text{model}}(0.875)} \approx \frac{2.70\times 10^8}{9.50\times 10^{12}} \approx 2.85\times 10^{-5} \approx 0.00285\%. \] 
+Under budget $b=0.5$, the backbone FLOPs become \[ F_{\text{model}}(0.5) \approx 0.5\cdot F_{\text{full}} \approx 5{,}428{,}838{,}662{,}144 \approx 5.43\times 10^{12}, \] leading to \[ \rho(0.5) \approx \frac{F_{\text{DM}}}{F_{\text{model}}(0.5)} \approx \frac{2.70\times 10^8}{5.43\times 10^{12}} \approx 4.98\times 10^{-5} \approx 0.00498\%. \] Therefore, the Decision Module’s routing overhead is negligible compared to the main transformer.
+
+\begin{table}[h]
+\centering
+\caption{Latency breakdown of \textsc{Buddy} on an NVIDIA A100 GPU with Llama-2-7B, batch size $=5$, and sequence length $=256$.}
+\label{tab:latency_breakdown}
+\begin{tabular}{lcc}
+\toprule
+Component & Latency (ms) & Percentage (\%) \\
+\midrule
+Backbone Compute & 64.11 & 79.50 \\
+Decision Module & 4.58 & 5.67 \\
+Gather/Scatter Overhead & 2.64 & 3.28 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% \paragraph{Runtime Overhead and Deployment Compatibility.}
+We further analyze the runtime overhead of \textsc{Buddy}, as summarized in \Cref{tab:latency_breakdown}. On an NVIDIA A100 GPU with Llama-2-7B (\textit{batch size} $=5$, \textit{sequence length} $=256$), the backbone computation dominates the overall latency, accounting for $64.11$ ms ($79.50\%$) of the total runtime. In contrast, the decision module introduces only a small overhead of $4.58$ ms ($5.67\%$), and the gather/scatter operations required by grouping-by-mask add another $2.64$ ms ($3.28\%$). These results show that the routing-related system overhead of \textsc{Buddy} is modest in practice.
+
+% \paragraph{Integration with Mainstream Serving Frameworks.}
+% From a systems perspective, \textsc{Buddy} is compatible with mainstream serving frameworks such as vLLM and SGLang. In particular, deployment requires three components: (1) converting routing decisions from model-global state to request-local state to support continuous batching, (2) implementing true inference-time layer skipping together with correct KV-cache updates, and (3) exposing budget-control interfaces to the serving layer. While our current implementation is a research prototype, these requirements are architectural adaptations rather than fundamental limitations, suggesting that \textsc{Buddy} can be integrated into modern LLM serving stacks with moderate engineering effort.
+
+
+% training details
+\subsection{Training Details and Overhead }
+We train the Decision Module using standard supervised fine-tuning (SFT) jointly with the backbone model and LoRA adapters. Concretely, we fine-tune on the Alpaca instruction-following dataset using the Adam optimizer, and minimize the next-token cross-entropy loss. During this process, the parameters of the Decision Module and the LoRA parameters of the backbone are updated simultaneously, following the same optimization hyperparameters as in the main LoRA fine-tuning setup described in \Cref{experiment_settings}. To make the discrete layer-selection decisions trainable, we adopt a straight-through estimator (STE). In the forward pass, the Decision Module produces per-layer scores, and we apply a hard Top-$k$ gating to obtain binary execute/skip decisions. In the backward pass, we use the continuous scores to approximate the gradient, allowing gradients from the language modeling loss to flow through the gating mechanism and update the MLP parameters.
+
+% sampling 
+In order to enable the model to both strictly and flexibly adapt to different compute budgets, we perform \emph{random budget sampling} during training. For each mini-batch, we sample target sparsity levels from the same range used at inference time, and assign (potentially different) budgets to individual examples within the batch. This encourages the Decision Module to learn routing policies that are robust across a variety of budgets instead of overfitting to a single sparsity setting. We also explicitly include the zero-sparsity case (i.e., all layers executed) in the sampling space, so that every Transformer block is regularly activated during training and receives gradient updates, which improves overall training stability and robustness.
+
+% \begin{figure}[h]
+% \centering
+% \includegraphics[width=\linewidth]{figures/sft_loss_curve.pdf}
+% \caption{Training and validation loss curve of Buddy.}
+% \label{fig:sft_loss_curve}
+% \end{figure}
+
+% % training results
+% Figure \ref{fig:sft_loss_curve} shows the training and validation loss curves of Buddy. The loss decreases smoothly throughout training, indicating that jointly optimizing the backbone, LoRA adapters, and the Decision Module is stable under our STE-based routing. Under the configuration in Section \ref{experiment_settings}, training Buddy with the Decision Module consumes approximately 51.38\,GB of GPU memory, while standard LoRA fine-tuning under the same setting uses about 49.72\,GB. Thus, the additional memory overhead of the Decision Module during training is only around 1.66\,GB compared to a vanilla LoRA run.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Training cost of \textsc{Buddy} across different backbone models. The training pipeline consists of two stages: (1) joint fine-tuning of the decision module and LoRA parameters, and (2) a separate GRPO stage for the budget predictor.}
+\label{tab:training_cost}
+\begin{tabular}{lcc}
+\toprule
+Model & Fine-tuning Time (h) & GRPO Time (h) \\
+\midrule
+Llama2-7B   & 10.46 & 0.90 \\
+Llama3-8B   & 8.26  & 0.82 \\
+Llama1-13B  & 24.93 & 1.49 \\
+Qwen2.5-7B  & 11.21 & 0.78 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We report the end-to-end training cost of \textsc{Buddy} in \Cref{tab:training_cost}. The training procedure consists of two stages: (1) joint fine-tuning of the decision module and LoRA parameters, and (2) a separate GRPO stage for training the budget predictor. Across different backbone models, the main fine-tuning stage requires approximately $8$--$25$ hours, while the GRPO stage is substantially lighter and consistently finishes within $1.5$ hours. This result indicates that the additional cost introduced by budget prediction is modest compared with the primary fine-tuning stage, making the overall training pipeline practical and reproducible.
+
+
+
+\subsection{Training Budget Predictor with GRPO}\label{app:grpo_training}
+
+\paragraph{Problem Setup.}
+Given an input $x$, we extract the KV-aware context $G=\phi(x)$ using the same feature extraction as described in \Cref{sec:kv_aware}. The Budget Predictor is a categorical policy $\pi_\theta(k\mid G)$ over the action space $\mathcal{A}=\{1,2,\dots,L_{\text{set}}\}$, where action $k$ corresponds to executing $k$ middle layers. All other model parameters remain frozen during training.
+
+\paragraph{Reward Function.}
+For a target sequence $y$, we run the frozen model under budget $b(k)=\frac{k+2}{L}$ in teacher-forcing mode to obtain token probabilities $\hat{p}_{b(k)}$. The per-sample cross-entropy loss is:
+\begin{equation}
+\mathrm{CE}\big(\hat{p}_{b(k)},y\big) = -\frac{1}{T-1}\sum_{t=2}^{T}\log \hat{p}_{b(k)}\!\left(y_t \mid x, y_{<t}\right).
+\end{equation}
+
+We balance predictive performance and computational cost via:
+\begin{equation}
+r(k) = -\lambda_{\text{perf}} \cdot \mathrm{CE}\big(\hat{p}_{b(k)},y\big) - \lambda_{\text{cost}} \cdot b(k),
+\end{equation}
+where $\lambda_{\text{perf}}, \lambda_{\text{cost}} > 0$ are hyperparameters that control the performance-efficiency trade-off.
+
+\paragraph{Group-Relative Advantage.}
+For each training example $(x,y)$, we sample a group of $M$ actions $k^{(j)} \sim \pi_\theta(\cdot\mid G)$, $j=1,\dots,M$, and compute their rewards $r^{(j)}=r(k^{(j)})$. To reduce variance, we normalize rewards within each group:
+\begin{equation}
+\mu = \frac{1}{M}\sum_{j=1}^{M} r^{(j)}, \quad 
+\sigma = \sqrt{\frac{1}{M}\sum_{j=1}^{M}(r^{(j)}-\mu)^2}, \quad
+A^{(j)} = \frac{r^{(j)}-\mu}{\sigma+\varepsilon},
+\end{equation}
+where $\varepsilon > 0$ ensures numerical stability.
+
+\paragraph{Optimization Objective.}
+GRPO maximizes the advantage-weighted log-likelihood with entropy regularization:
+\begin{equation}
+\mathcal{L}_{\text{GRPO}}(\theta) = -\frac{1}{M}\sum_{j=1}^{M} A^{(j)} \log \pi_\theta(k^{(j)}\mid G) - \beta \mathcal{H}(\pi_\theta(\cdot\mid G)),
+\end{equation}
+where $\beta \geq 0$ encourages exploration and $\mathcal{H}(\cdot)$ is the categorical entropy. Only the Budget Predictor parameters $\theta$ receive gradients; the language model and Decision Module remain frozen. This directly learns a discrete layer-allocation policy that maximizes task quality per unit of compute.
+
+
+% -------------------- Implementation --------------------
+\section{Experiment Results}\label{app:more_results}
+
+\subsection{Reproduce of Baselines}\label{app:baselines}
+We compare against recent depth-pruning approaches. \emph{Static} methods:
+\textbf{(1) Shortened LLaMA} \citep{kim2024shortened} \footnote{\url{https://github.com/Nota-NetsPresso/shortened-llm}} determines block importance by measuring the increase in perplexity ($\Delta\text{PPL}$) when each block is removed, then prunes the least important ones;
+\textbf{(2) ShortGPT} \citep{men2024shortgpt} \footnote{\url{https://github.com/sramshetty/ShortGPT}} ranks layers based on the cosine similarity between their input and output hidden states, treating layers with high similarity as redundant;
+\textbf{(3) SLEB} \citep{song2024sleb} \footnote{\url{https://github.com/jiwonsong-dev/SLEB}} iteratively removes the layer that causes the smallest $\Delta\text{PPL}$, and verifies that the omission is safe by checking next-token prediction consistency on a calibration set.
+\emph{Dynamic} methods:
+\textbf{(4) PuDDing} \citep{wee2025pudding} \footnote{\url{https://github.com/tada0347/PuDDing}} constructs token-level omission sets by evaluating commonsense reasoning benchmarks, enabling dynamic layer skipping depending on the input difficulty. We use the official omission-set construction and extend it with LoRA under our unified training setup. ;
+\textbf{(5) FiRST} \citep{jain2025first} equips each transformer layer with a lightweight linear router that makes execute/skip decisions based on the layer input. We reproduced FiRST from the original paper and verified its performance in our setting.
+
+\begin{table*}[t!]
+\centering
+\caption{
+Performance comparison on Llama2-7B across eight Commonsense reasoning benchmarks for different pruning methods at various sparsity levels (12.5\%-50\%). \textbf{Boldface} indicates the best performance, and the \underline{Underline} means the second-order performance. \textsc{Buddy} achieves the best average performance at moderate-to-high sparsity levels and remains competitive at light sparsity.
+}
+\label{tab:result_llama2}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{l|c|c|ccccccccc}
+\toprule
+Method & Pruning & RM Blocks & OBQA & PIQA & BoolQ & SIQA & Hellaswag & ARC-E & ARC-C & Winogrande & Avg. \\
+\midrule
+Dense w/o	& -	& 0(0.0\%)	& 44.20 & 79.11 &	77.71 &	46.06 &	76.02 &	76.30 &	46.33 &	69.14 &	64.36 \\
+\midrule
+Shortened Llama & static & 4(12.5\%) & 40.60 & \textbf{78.02} & 71.25 & 45.29 & 72.53 & \underline{73.27} & 42.83 & 62.90 & 60.84 \\
+ShortGPT & static & 4(12.5\%) & \underline{42.00} & 77.15 & \textbf{78.69} & \textbf{47.59} & \textbf{73.69} & 72.56 & \underline{44.45} & \textbf{69.14} & \textbf{63.16} \\
+SLEB & static & 4(12.5\%) & 41.40 & \underline{77.48} & 71.96 & 45.14 & 72.60 & \textbf{73.40} & 41.04 & 64.01 & 60.88 \\
+PuDDing & dynamic & 4(12.5\%) & 40.00 & 75.95 & \underline{73.55} & 43.30 & 69.73 & 69.32 & 39.51 & 64.48 & 59.48 \\
+FiRST & dynamic & 4(12.5\%) & 36.00 & 56.20 & 57.74 & 40.48 & 47.66 & 48.27 & 34.73 & 54.22 & 46.91 
+ \\
+\rowcolor{gray!12} \textsc{Buddy} & dynamic & 4(12.5\%) & \textbf{43.00} & 77.09 & 73.30 & \underline{47.34} & \underline{73.64} & 73.02 & \textbf{44.80} & \underline{68.82} & \underline{62.63} \\
+\midrule
+Shortened Llama & static & 8(25\%) & 37.00 & \textbf{74.27} & 61.87 & 41.10 & 63.15 & 63.26 & 34.90 & 54.62 & 53.77 \\
+ShortGPT & static & 8(25\%) & \underline{39.60} & 72.42 & 62.94 & \underline{43.71} & \textbf{67.66} & \underline{65.28} & \textbf{38.91} & \textbf{67.09} & \underline{57.20} \\
+SLEB & static & 8(25\%) & \textbf{39.80} & \underline{73.78} & \underline{69.24} & 43.19 & 65.72 & \textbf{66.58} & 35.49 & 60.46 & 56.78 \\
+PuDDing & dynamic & 8(25\%) & 36.60 & 71.82 & 62.87 & 39.30 & 60.30 & 61.41 & 35.58 & 56.67 & 53.07 \\
+FiRST & dynamic & 8(25\%) & 35.40 & 55.22 & 57.74 & 40.38 & 44.52 & 45.20 & 32.94 & 40.38 & 43.97 \\
+\rowcolor{gray!12} \textsc{Buddy} & dynamic & 8(25\%) & 39.20 & 73.18 & \textbf{72.63} & \textbf{45.65} & \underline{66.64} & \underline{65.28} & \underline{38.05} & \underline{66.85} & \textbf{58.44} \\
+\midrule
+Shortened Llama & static & 12(37.5\%) & 34.20 & \underline{70.89} & 62.14 & 39.87 & 52.81 & 57.28 & 29.86 & 52.33 & 49.92 \\
+ShortGPT & static & 12(37.5\%) & 33.20 & 66.92 & \underline{71.22} & \textbf{43.65} & \textbf{58.76} & 54.46 & \textbf{34.13} & \textbf{64.09} & \underline{53.31} \\
+SLEB & static & 12(37.5\%) & \textbf{36.00} & \textbf{71.38} & 60.28 & 41.15 & 54.83 & \textbf{59.76} & 31.06 & 52.96 & 50.93 \\
+PuDDing & dynamic & 12(37.5\%) & 31.60 & 64.69 & 46.42 & 37.36 & 47.36 & 49.16 & 29.35 & 53.59 & 44.94 \\
+FiRST & dynamic & 12(37.5\%) & \underline{36.20} & 55.17 & 55.87 & 39.82 & 43.99 & 45.33 & 30.89 & 53.67 & 45.12 \\
+\rowcolor{gray!12} \textsc{Buddy} & dynamic & 12(37.5\%) & 35.60 & 70.78 & \textbf{72.81} & \underline{41.81} & \underline{57.87} & \underline{58.08} & \underline{31.14} & \underline{60.22} & \textbf{53.54} \\
+\midrule
+Shortened Llama & static & 16(50\%) & 30.80 & \textbf{65.51} & \underline{62.17} & \textbf{39.76} & 35.46 & \textbf{49.71} & 26.62 & 51.30 & 45.17 \\
+ShortGPT & static & 16(50\%) & 29.80 & 61.81 & \textbf{62.20} & \underline{39.00} & 47.13 & 44.91 & 29.18 & \textbf{57.22} & \underline{46.41} \\
+SLEB & static & 16(50\%) & 31.00 & \underline{65.07} & 61.71 & 38.84 & 42.93 & \underline{49.49} & 26.37 & 52.57 & 46.00 \\
+PuDDing & dynamic & 16(50\%) & 31.60 & 64.47 & 46.42 & 37.36 & \underline{47.36} & 49.16 & \textbf{29.35} & \underline{53.59} & 44.91 \\
+FiRST & dynamic & 16(50\%) & \textbf{33.20} & 53.21 & 54.53 & 32.91 & 39.73 & 41.12 & \underline{29.27} & 53.28 & 42.15 \\
+\rowcolor{gray!12} \textsc{Buddy} & dynamic & 16(50\%) & \underline{32.80} & 64.74 & 60.21 & 37.92 & \textbf{48.66} & 48.91 & 28.41 & 53.51 & \textbf{46.90} \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\subsection{Results on Llama2-7B}
+We also conduct experiments on Llama2-7B. Across eight commonsense reasoning benchmarks and four sparsity settings, \textbf{\textsc{Buddy}} exhibits strong average performance and robust degradation as pruning deepens from \Cref{tab:result_llama2}. At $\,12.5\%$ sparsity (removing 4 blocks), \textsc{Buddy} attains an average of $\mathbf{62.63}$, ranking \underline{second} and trailing the best baseline (ShortGPT, $63.16$) by only $0.53$ points. For higher sparsities, \textsc{Buddy} delivers the best average in every case: $\mathbf{58.44}$ at $25\%$ ($+1.24$ over the best baseline), $\mathbf{53.54}$ at $37.5\%$ ($+0.23$), and $\mathbf{46.90}$ at $50\%$ ($+0.49$). Relative to the dense (unpruned) model average of $64.36$, \textsc{Buddy} preserves $\,97.3\%$, $90.8\%$, $83.2\%$, and $72.9\%$ of accuracy at $12.5\%$, $25\%$, $37.5\%$, and $50\%$ sparsity, respectively. \textsc{Buddy} delivers the best \emph{average} accuracy at moderate-to-high sparsity ($\geq 25\%$) while remaining highly competitive at light sparsity. Moreover, its budget flexibility makes it adapt to different sparsity ratios using only one model.
+
+\begin{table*}[t!]
+\centering
+\caption{
+Performance comparison on Llama1-13B across eight Commonsense Reasoning benchmarks for different pruning methods at various sparsity levels (12.5\%-50\%). \textbf{Boldface} indicates the best performance, and the \underline{Underline} means the second-order performance. \textsc{Buddy} achieves the best average performance at moderate-to-high sparsity levels and remains competitive at light sparsity.
+}
+\label{tab:result_llama13b}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{l|c|c|ccccccccc}
+\toprule
+Method & Pruning & RM Blocks & OBQA & PIQA & BoolQ & SIQA & Hellaswag & ARC-E & ARC-C & Winogrande & Avg. \\
+\midrule
+Dense w/o & - & 0(0.0\%) & 44.80 & 80.14 & 77.92 & 46.72 & 79.06 & 77.36 & 47.61 & 72.69 & 65.79 \\
+
+\midrule
+Shortened Llama & static & 5(12.5\%) & 43.00 & \underline{79.60} & 67.43 & 47.75 & 77.38 & \textbf{76.85} & \underline{48.46} & 71.51 & 64.00 \\
+ShortGPT & static & 5(12.5\%) & \textbf{44.80} & 79.54 & 73.82 & \underline{48.67} & \textbf{78.04} & 76.47 & \underline{48.46} & \underline{72.85} & \underline{65.33} \\
+SLEB & static & 5(12.5\%) & 43.80 & 78.56 & \underline{74.31} & 46.47 & 76.73 & 74.92 & 43.94 & 68.90 & 63.45 \\
+PuDDing	& dynamic & 5(12.5\%) & 42.60 &	78.45 &	67.77 &	45.45 & 76.11 & 73.36 &	43.94 &	70.24 &	62.24 \\
+\rowcolor{gray!12} \textsc{Buddy} & dynamic & 5(12.5\%) & \underline{44.00} & \textbf{80.03} & \textbf{76.33} & \textbf{48.82} & 77.54 & \underline{76.64} & \textbf{49.06} & \textbf{72.93} & \textbf{65.67} \\
+
+\midrule
+Shortened Llama & static & 10(25\%) & 40.20 & \textbf{77.75} & 58.01 & 47.65 & 73.57 & \textbf{72.98} & 44.37 & 69.06 & 60.45 \\
+ShortGPT & static & 10(25\%) & \underline{42.00} & \underline{77.58} & 54.62 & \textbf{48.31} & \textbf{74.30} & 72.22 & \underline{45.31} & \underline{71.27} & 60.70 \\
+SLEB & static & 10(25\%) & \underline{42.00} & 77.31 & \underline{73.06} & 46.52 & 72.97 & 72.10 & 42.83 & 64.09 & \underline{61.36} \\
+PuDDing	& dynamic & 10(25\%) & 38.20 &	74.43 &	69.14 &	42.22 &	69.30 &	69.95 &	38.74 &	63.06 &	58.13 \\
+\rowcolor{gray!12} \textsc{Buddy} & dynamic & 10(25\%) & \textbf{43.40} & 77.37 & \textbf{77.68} & 46.78 & \underline{74.27} & 72.26 & \textbf{46.16} & \textbf{71.51} & \textbf{63.68} \\
+
+\midrule
+Shortened Llama & static & 15(37.5\%) & \underline{38.20} & 72.80 & 49.88 & \textbf{46.11} & 68.82 & \underline{66.37} & \underline{40.70} & 68.03 & 56.36 \\
+ShortGPT & static & 15(37.5\%) & 37.40 & 72.03 & 66.97 & \underline{45.91} & \textbf{70.12} & 65.99 & \textbf{42.06} & \underline{68.82} & \underline{58.66} \\
+SLEB & static & 15(37.5\%) & 36.40 & \textbf{73.12} & \underline{69.88} & 43.96 & 65.51 & \textbf{66.58} & 34.64 & 61.80 & 56.49 \\
+PuDDing	& dynamic & 15(37.5\%) & 34.00 & 69.64 &65.84 &	38.38 &	60.13 &	60.73 &	31.66 &	58.80 &	52.40 \\ 
+\rowcolor{gray!12} \textsc{Buddy} & dynamic & 15(37.5\%) & \textbf{39.00} & 72.69 & \textbf{79.39} & 45.60 & 68.55 & 63.26 & 40.36 & \textbf{69.61} & \textbf{59.81} \\
+
+\midrule
+Shortened Llama & static & 20(50\%) & 32.40 & \textbf{69.37} & 44.13 & 42.12 & 56.01 & \underline{57.79} & 31.83 & 59.83 & 49.18 \\
+ShortGPT & static & 20(50\%) & 33.80 & 66.16 & \underline{62.32} & \textbf{42.63} & \textbf{60.04} & 54.17 & \textbf{35.75} & \textbf{64.64} & \textbf{52.44} \\
+SLEB & static & 20(50\%) & \underline{34.00} & \underline{68.99} & 61.31 & \underline{41.30} & 54.73 & \textbf{58.00} & 30.89 & 56.43 & 50.71 \\
+PuDDing	& dynamic & 20(50\%) &30.60 & 64.91 & 61.99 &	37.72 &	50.38 &	48.48 &	25.68 &	55.72 &	46.94 \\ 
+\rowcolor{gray!12} \textsc{Buddy} & dynamic & 20(50\%) & \textbf{34.40} & 66.43 & \textbf{63.21} & \underline{41.30} & \underline{59.67} & 52.02 & \underline{33.79} & \underline{64.01} & \underline{51.85} \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\subsection{Results on Llama1-13B}
+We also conduct experiments on Llama1-13B with static baselines. Across eight commonsense reasoning benchmarks and four sparsity settings, \textbf{\textsc{Buddy}} exhibits strong average performance and robust degradation as pruning deepens from \Cref{tab:result_llama13b}. At $\,50\%$ sparsity (removing 16 blocks), \textsc{Buddy} attains an average of $\mathbf{51.85}$, ranking \underline{second} and trailing the best baseline (ShortGPT, $52.44$) by only $0.39$ points. For other sparsities, \textsc{Buddy} delivers the best average in every case: $\mathbf{65.67}$ at $12.5\%$ ($+1.67$ over the best baseline), $\mathbf{63.68}$ at $25\%$ ($+2.32$), and $\mathbf{59.81}$ at $37.5\%$ ($+1.15$). Relative to the dense (unpruned) model average of $65.79$, \textsc{Buddy} preserves $\,99.8\%$, $96.8\%$, $90.9\%$, and $78.8\%$ of accuracy at $12.5\%$, $25\%$, $37.5\%$, and $50\%$ sparsity, respectively. 
+
+
+\subsection{Results on Other Benchmarks}
+We further evaluate the fine-tuned Llama2-7B and Qwen2.5-7B-Instruct models on a more challenging reasoning benchmark, GSM8K \citep{cobbe2021gsm8k}. Due to the more aggressive pruning ratios, all methods suffer substantial performance degradation on this dataset. Therefore, we focus on sparsity levels of 12.5\% and 25\%, and report the results in \Cref{tab:gsm8k_benchmark}. As shown in the \Cref{tab:gsm8k_benchmark}, the performance of all pruned models is noticeably lower than their dense counterparts at both sparsity levels. Nonetheless, \textsc{Buddy} achieves better overall performance than the baselines. The improvement is particularly significant on Qwen2.5-7B-Instruct: at 12.5\% sparsity, \textsc{Buddy} attains 51.10 accuracy, considerably outperforming the second-best SLEB (37.15); at 25\% sparsity, \textsc{Buddy} still leads by a large margin (14.63 vs. 6.60 for ShortGPT). These results demonstrate that our \textsc{Buddy} framework remains effective even on more difficult benchmarks and under aggressive pruning regimes.
+
+
+\begin{table*}[h]
+\centering
+\caption{
+Performance comparison on Llama 2-7B and Qwen 2.5-7B-Instruct on GSM8K benchmarks for different pruning methods at various sparsity levels (12.5\%-25\%). \textbf{Boldface} indicates the best performance, and the \underline{Underline} means the second-order performance. \textsc{Buddy} achieves the best average performance at moderate-to-high sparsity levels and remains competitive at light sparsity.
+}
+\label{tab:gsm8k_benchmark}
+\resizebox{0.75\textwidth}{!}{
+\begin{tabular}{l|c|c|cc}
+\toprule
+Method & Pruning method & RM Blocks & Llama2-7B & Qwen2.5-7B-Instruct \\
+\midrule
+Dense w/o        & -       & 0(0.0\%)   & 14.03 & 82.87 \\
+\midrule
+Shortened Llama  & static  & 4(12.5\%)  & 5.16  & 27.22 \\
+ShortGPT         & static  & 4(12.5\%)  & \textbf{8.11} & 35.94 \\
+SLEB             & static  & 4(12.5\%)  & 3.64  & \underline{37.15} \\
+PuDDing          & dynamic & 4(12.5\%)  & 1.74  & 0.99 \\
+FiRST            & dynamic & 4(12.5\%)  & 0.91  & 27.98 \\
+\rowcolor{gray!12}\textsc{Buddy}            & dynamic & 4(12.5\%)  & \underline{7.81} & \textbf{51.10} \\
+\midrule
+Shortened Llama  & static  & 8(25\%)    & 2.05  & 5.84 \\
+ShortGPT         & static  & 8(25\%)    & \underline{2.50} & \underline{6.60} \\
+SLEB             & static  & 8(25\%)    & 1.97  & 6.37 \\
+PuDDing          & dynamic & 8(25\%)    & 0.99  & 0.61 \\
+FiRST            & dynamic & 8(25\%)    & 1.21  & 2.58 \\
+\rowcolor{gray!12}\textsc{Buddy}            & dynamic & 8(25\%)    & \textbf{2.65} & \textbf{14.63} \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+
+%%%%%%%%%%%%% 前面一个消融实验的结果
+\begin{table}[h]
+\centering
+\caption{Ablation on the Start Layer that applied Decision Module. Average accuracy (\%) is reported.}
+\label{tab:ablation_start_layer}
+\resizebox{0.5\textwidth}{!}{
+\begin{tabular}{ccccc}
+\toprule
+Start layer & \multicolumn{4}{c}{RM Blocks} \\
+\cmidrule(lr){2-5}
+& 4 (12.5\%) & 8 (25\%) & 12 (37.5\%) & 16 (50\%) \\
+\midrule
+1 & \textbf{62.71} & \textbf{57.65} & 51.54 & 43.81 \\
+2 & \underline{61.76} & \underline{57.07} & \underline{51.91} & 44.16 \\
+3 & 60.61 & 56.37 & \textbf{52.36} & \textbf{47.80} \\
+4 & 60.92 & 56.89 & 50.91 & \underline{46.95} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+
+\subsection{Speed Analysis}\label{app:speed_analysis}
+
+We measure end-to-end throughput (tokens/s) on Alpaca and SAMSum for both \emph{prefill} and \emph{decode} phases. During decoding, the model generates 128 tokens. We compare the throughput with baselines that are dynamic inference. Results show in \Cref{tab:result_speed_full}, indicating that in the prefill stage, \textsc{Buddy} outperforms existing dynamic inference methods in throughput at all sparsity rates. However, existing methods, due to excessive per-layer routing or switching between different LoRAs, have limited acceleration and can even be slower than Dense methods at low sparsity rates. While in the decode stage, \textsc{Buddy} left behind the PuDDing method due to its fixed inference path. In summary, the \textsc{Buddy} method not only offers greater versatility but also delivers greater throughput gains.
+
+
+\begin{table}[ht]
+\centering
+\caption{Speed analysis on the Alpaca and SAMSum datasets. The speed is measured as tokens/s.}
+\label{tab:result_speed_full}
+\resizebox{0.9\linewidth}{!}{
+\begin{tabular}{l|c|cccc|cccc}
+\toprule
+ \multirow{2}{*}{Method} & \multirow{2}{*}{RM Blocks} & \multicolumn{4}{c|}{Alpaca} & \multicolumn{4}{c}{SAMSum} \\
+\cmidrule(r){3-10}
+ & & Prefill & Speed up & Decode & Speed Up & Prefill & Speed Up & Decode & Speed Up \\
+\midrule
+Dense & 0(0.0\%) & 1753.16 & $\times$1.00 & 39.48 & $\times$1.00 & 4033.83 & $\times$1.00 & 60.70 & $\times$1.00 \\
+\midrule
+% Shortened Llama & 4(12.5\%) & 2547.44 & $\times$1.45 & 47.42 & $\times$1.20 & 5748.76 & 1.43 & 72.06 & $\times$1.19 \\
+% ShortGPT & 4(12.5\%) & 2460.07 & $\times$1.40 & 46.04 & $\times$1.17 & 5631.34 & $\times$1.40 & 70.86 & $\times$1.17 \\
+% SLEB & 4(12.5\%) & 2504.12 & $\times$1.43 & 46.77 & $\times$1.18 & 5637.29 & $\times$1.40 & 71.01 & $\times$1.17 \\
+PuDDing & 4(12.5\%) & 1491.73 & $\times$0.85 & 47.70 & $\times$1.21 & 3255.28 & $\times$0.81 & 72.84 & $\times$1.20 \\
+FiRST & 4(12.5\%) & 1794.51 & $\times$1.02 & 33.46 & $\times$0.85 & 4075.96 & $\times$1.01 & 51.58 & $\times$0.85 \\
+\rowcolor{gray!12}\textsc{Buddy} & 4(12.5\%) & 1991.54 & $\times$1.14 & 40.03 & $\times$1.01 & 4035.68 & $\times$1.00 & 61.28 & $\times$1.01 \\
+\midrule
+% Shortened Llama & 8(25\%) & 2921.00 & $\times$1.67 & 54.67 & $\times$1.38 & 6512.42 & $\times$1.61 & 82.31 & $\times$1.36 \\
+% ShortGPT & 8(25\%) & 2909.57 & $\times$1.66 & 54.53 & $\times$1.38 & 6619.82 & $\times$1.64 & 83.17 & $\times$1.37 \\
+% SLEB & 8(25\%) & 2846.57 & $\times$1.62 & 53.66 & $\times$1.36 & 6578.76 & $\times$1.63 & 83.21 & $\times$1.37 \\
+PuDDing & 8(25\%) & 1691.74 & $\times$0.96 & 55.96 & $\times$1.42 & 3662.78 & $\times$0.91 & 84.29 & $\times$1.39 \\
+FiRST & 8(25\%) & 1795.22 & $\times$1.02 & 33.42 & $\times$0.85 & 3972.77 & $\times$0.98 & 51.05 & $\times$0.84 \\
+\rowcolor{gray!12}\textsc{Buddy} & 8(25\%) & 2440.14 & $\times$1.39 & 46.80 & $\times$1.19 & 4777.07 & $\times$1.18 & 71.91 & $\times$1.18 \\
+\midrule
+% Shortened Llama & 12(37.5\%) & 3443.99 & $\times$1.96 & 64.36 & $\times$1.63 & 7947.84 & $\times$1.97 & 100.32 & $\times$1.65 \\
+% ShortGPT & 12(37.5\%) & 3475.66 & $\times$1.98 & 65.28 & $\times$1.65 & 7881.21 & $\times$1.95 & 99.46 & $\times$1.64 \\
+% SLEB & 12(37.5\%) & 3424.23 & $\times$1.95 & 64.37 & $\times$1.63 & 7702.02 & $\times$1.91 & 98.21 & $\times$1.62 \\
+PuDDing & 12(37.5\%) & 1837.07 & $\times$1.05 & 62.82 & $\times$1.59 & 3951.91 & $\times$0.98 & 95.53 & $\times$1.57 \\
+FiRST & 12(37.5\%) & 1780.78 & $\times$1.02 & 33.30 & $\times$0.84 & 4082.99 & $\times$1.01 & 51.63 & $\times$0.85 \\
+\rowcolor{gray!12}\textsc{Buddy} & 12(37.5\%) & 2548.39 & $\times$1.45 & 51.49 & $\times$1.30 & 5476.04 & $\times$1.36 & 79.11 & $\times$1.30 \\
+\midrule
+% Shortened Llama & 16(50\%) & 4322.52 & $\times$2.47 & 80.75 & $\times$2.05 & 9784.52 & $\times$2.43 & 124.12 & $\times$2.04 \\
+% ShortGPT & 16(50\%) & 4223.39 & $\times$2.41 & 79.62 & $\times$2.02 & 9495.04 & $\times$2.35 & 121.50 & $\times$2.00 \\
+% SLEB & 16(50\%) & 4288.46 & $\times$2.45 & 80.24 & $\times$2.03 & 9685.82 & $\times$2.40 & 122.59 & $\times$2.02 \\
+PuDDing & 16(50\%) & 2196.42 & $\times$1.25 & 81.63 & $\times$2.07 & 4836.26 & $\times$1.20 & 124.85 & $\times$2.06 \\
+FiRST & 16(50\%) & 1792.25 & $\times$1.02 & 33.49 & $\times$0.85 & 4041.14 & $\times$1.00 & 51.20 & $\times$0.84 \\
+\rowcolor{gray!12}\textsc{Buddy} & 16(50\%) & 3348.18 & $\times$1.91 & 64.84 & $\times$1.64 & 6581.55 & $\times$1.63 & 99.12 & $\times$1.63 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Layer Selection Analysis}\label{app:speed_analysis}
+We analyze routing decisions across tasks and inputs under different sparsity levels; results appear in \Cref{fig:heat_map_rm4} (12.5\%), \Cref{fig:heat_map_rm8} (25\%), and \Cref{fig:heat_map_rm16} (50\%). At \textbf{low sparsity} (12.5\%), layer-selection decisions are relatively stable across inputs, indicating a near-fixed path. As sparsity increases, the \textbf{importance distribution becomes less uniform}. At \textbf{25\% sparsity}, layers 15, 20, 24, and 26 undergo notable shifts in importance; by \textbf{50\% sparsity}, layers 9--11 exhibit the largest changes and their importance varies substantially across tasks. Moreover, at 25\% sparsity the \textsc{HellaSwag} task assigns different importance to layers 24 and 26, while at 50\% sparsity this variability shifts to layers 9--11. These observations underscore that layer importance is \emph{not invariant} to the sparsity regime; consequently, routing must adapt dynamically as the budget changes.
+
+\begin{figure}
+\centering
+\includegraphics[width=\linewidth]{figures/decision_result_4.pdf}
+\caption{
+A visual illustration of the \textsc{Buddy}'s average decision of each transformer block on 12.5\% sparsity (4 layers removed). The color \textcolor{darkgreen}{green} indicates that the blocks are likely important to be maintained, the color \textcolor{darkgrey}{grey} indicates that the blocks are likely to be pruned, and the color \textcolor{darkyellow}{yellow} means the importance of layers varies across tasks and samples. 
+}
+\label{fig:heat_map_rm4}
+\end{figure}
+
+\begin{figure}
+\centering
+\includegraphics[width=\linewidth]{figures/decision_result_8.pdf}
+\caption{
+A visual illustration of the \textsc{Buddy}'s average decision of each transformer block on 25.0\% sparsity (8 layers removed). The color \textcolor{darkgreen}{green} indicates that the blocks are likely important to be maintained, the color \textcolor{darkgrey}{grey} indicates that the blocks are likely to be pruned, and the color \textcolor{darkyellow}{yellow} means the importance of layers varies across tasks and samples. 
+}
+\label{fig:heat_map_rm8}
+\end{figure}
+
+\begin{figure}
+\centering
+\includegraphics[width=\linewidth]{figures/decision_result_16.pdf}
+\caption{
+A visual illustration of the \textsc{Buddy}'s average decision of each transformer block on 50.0\% sparsity (16 layers removed). The color \textcolor{darkgreen}{green} indicates that the blocks are likely important to be maintained, the color \textcolor{darkgrey}{grey} indicates that the blocks are likely to be pruned, and the color \textcolor{darkyellow}{yellow} means the importance of layers varies across tasks and samples. 
+}
+\label{fig:heat_map_rm16}
+\end{figure}
+
+
+\subsection{Budget Predictor Training}\label{app:budget_predictor_training}
+We train the \textbf{Budget Predictor} with GRPO while \emph{freezing} the LLM backbone and the Decision Module. Training uses the \textsc{Alpaca} dataset. We set the group size to $G=4$, learning rate to $1\times10^{-5}$, and optimize with Adam at batch size $2$ for $10{,}000$ steps. Unless otherwise noted, we adopt the reward from \Cref{app:grpo_training} with coefficients
+$\lambda_{\text{perf}}=5.0$ and $\lambda_{\text{cost}}=0.05$. \Cref{fig:grpo_result} reports the training curves of training loss, training reward, training CE, and training entropy, showing a steady decrease in $\mathcal{L}_{\text{GRPO}}$ and a concurrent increase in reward, indicating that GRPO effectively learns a stable, discrete budget policy under our setup.
+
+
+\begin{figure*}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.49\linewidth}
+    \includegraphics[width=\linewidth]{figures/loss.pdf}
+    \caption{Training Loss of Budget Predictor via GRPO.}
+    \label{fig:grpo_loss}
+  \end{subfigure}\hfil
+  \begin{subfigure}[b]{0.49\linewidth}
+    \includegraphics[width=\linewidth]{figures/reward.pdf}
+    \caption{Training Reward of Budget Predictor via GRPO.}
+    \label{fig:grpo_reward}
+  \end{subfigure}
+  \begin{subfigure}[b]{0.49\linewidth}
+    \includegraphics[width=\linewidth]{figures/entropy.pdf}
+    \caption{Training Entropy of Budget Predictor via GRPO.}
+    \label{fig:grpo_entropy}
+  \end{subfigure}\hfil
+  \begin{subfigure}[b]{0.49\linewidth}
+    \includegraphics[width=\linewidth]{figures/CE.pdf}
+    \caption{Training CE of Budget Predictor via GRPO.}
+    \label{fig:grpo_ce}
+  \end{subfigure}
+  \caption{Training details of GRPO. Training loss, reward, CE, and entropy are reported.}
+  \label{fig:grpo_result}
+\end{figure*}
+
+\subsection{Budget Predictor Evaluation and Analysis}\label{app:budget_predictor_evaluation}
+We conduct a quantitative evaluation of the \textbf{Budget Predictor} on eight commonsense reasoning benchmarks together with two higher-variance tasks, \textsc{MMLU} and \textsc{GSM8K}. At inference time, we do \emph{not} provide a user-specified budget; instead, the predictor automatically selects an instance-wise budget $\hat b$ for each input.
+
+\Cref{fig:budget_predictor_acc} summarizes two complementary views. The left panel reports the average execution ratio and the corresponding performance retention rate. On the commonsense benchmarks, the predictor allocates a relatively similar amount of compute on average (roughly $53\%\!\sim\!55\%$), while the retained performance still varies across tasks, indicating that the same average compute budget can lead to different task-level robustness. In contrast, the higher-variance tasks require noticeably larger average budgets, suggesting that the predictor tends to allocate more computation when the task distribution is more challenging.
+
+More importantly, the right panel visualizes the full distribution of predicted budget intervals, which directly addresses the concern of mode collapse. The predictor does \emph{not} degenerate to a constant output. For the commonsense benchmarks, most samples concentrate in the lower budget intervals, especially around $0.50$ and $0.625$, with non-trivial mass still assigned to higher intervals. For \textsc{MMLU} and \textsc{GSM8K}, the distribution shifts further toward larger budgets: \textsc{MMLU} is mainly concentrated around the $0.625$ interval, while \textsc{GSM8K} places the largest mass on the $0.75$ interval. This pattern shows that the Budget Predictor is both task-sensitive and input-sensitive, rather than behaving as a fixed static strategy with a nearly constant execution rate.
+
+\begin{figure*}
+\centering
+\includegraphics[width=\linewidth]{figures/budget_predictor_all_tasks.pdf}
+\caption{Budget Predictor evaluation and analysis across tasks. Left: average performance retention and average execution ratio when the budget is selected automatically by the Budget Predictor. Right: instance-level budget distribution over five discrete budget intervals, showing that the predictor adapts its compute allocation across tasks rather than collapsing to a single budget.}
+\label{fig:budget_predictor_acc}
+\end{figure*}
+
+%% --------------------------------- Background ---------------------------------
+\section{Background}
+\paragraph{LLMs Architecture.} 
+Given a tokenized sequence $\mathcal{X}=\{x_1,x_2,\dots,x_n\}$, an autoregressive LLM predicts the next token $x_{n+1}$ by applying an embedding layer, a stack of $L$ Transformer blocks, and a classification head:
+\begin{equation}
+h_n \;=\; \mathcal{F}_L \circ \mathcal{F}_{L-1} \circ \cdots \circ \mathcal{F}_1 \circ \mathcal{F}_{\text{embed}}(\mathcal{X}),\qquad
+x_{n+1} \sim \mathrm{Softmax}\!\big(\mathcal{F}_{\text{head}}(h_n)\big).
+\end{equation}
+Here $\mathcal{F}_{\text{embed}}$ denotes token embeddings, $\{\mathcal{F}_\ell\}_{\ell=1}^L$ are Transformer blocks, and $\mathcal{F}_{\text{head}}$ maps the final hidden state to logits.
+
+\paragraph{Prefill vs.\ Decode.}\label{sec:prefill_vs_decode}
+Inference consists of a \emph{prefill} phase and an \emph{autoregressive decode} phase. In prefill, the model processes the entire prompt with teacher forcing. During decoding, the model generates one token at a time and appends it to the context. To avoid recomputing attention over the full history at every step, LLMs maintain a \emph{KV cache} of keys/values from prior positions. Let $t$ be the current decoding step and $(Q_t,K_t,V_t)$ the query/key/value of the new token. With cached states $K_{\text{cache}}^{(t-1)},V_{\text{cache}}^{(t-1)}$, attention uses and the cache is updated by:
+\begin{equation}
+\label{equotion:kv_cache}
+\mathrm{Attn}\!\big(Q_t,\;[K_{\text{cache}}^{(t-1)};K_t],\;[V_{\text{cache}}^{(t-1)};V_t]\big), \qquad
+K_{\text{cache}}^{(t)}=[K_{\text{cache}}^{(t-1)};K_t],\qquad
+V_{\text{cache}}^{(t)}=[V_{\text{cache}}^{(t-1)};V_t].
+\end{equation}
+This mechanism substantially reduces decoding compute.
+
+% -------------------- Use Of LLM --------------------
+\section{Use Of LLMs}
+In this study, LLMs are employed as automated proofreading agents to inspect, revise, and polish the manuscript. Specifically, they are tasked with detecting spelling and grammatical errors, assessing logical coherence and fluency of expression, and rewriting or condensing paragraphs where necessary.
+
+% -------------------- software --------------------
+\section{Software and Hardware Configuration}\label{appendix:software}
+Our implementation utilizes the following configurations: \textit{PyTorch} version 2.1.2, \textit{Transformers} library version 4.41.0, \textit{PEFT (Parameter-Efficient Fine-Tuning)} library version 0.11.1, \textit{CUDA} version 12.4, \textit{GPU:} NVIDIA V100 GPU with 32GB of memory, NVIDIA A100 GPU with 80GB, \textit{Operating System:} Ubuntu. 
+
+% -------------------- LLM versions. --------------------
+\section{LLM versions and Datasets}\label{appendix:LLM}
+We provide the Hugging Face link of LLMs used in the experiment: 
+Llama 2-7B: \url{https://huggingface.co/meta-llama/Llama-2-7b}; 
+Llama 1-13B: \url{https://huggingface.co/yahma/llama-13b-hf}; 
+Llama 3-8B: \url{https://huggingface.co/meta-llama/Meta-Llama-3.1-8B}; 
+Qwen2.5-7B: \url{https://huggingface.co/Qwen/Qwen2.5-7B-Instruct};
+Alpaca: {\url{https://huggingface.co/datasets/yahma/alpaca-cleaned}}.
+
+

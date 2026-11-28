@@ -1,0 +1,72 @@
+%% --------------------------------- Background and Motivation ---------------------------------
+\section{Background and Motivation}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\linewidth]{figures/adalora.pdf}
+    \caption{Limitations of AdaLoRA on a 50\% pruned Llama 1-7B. (A) High initial memory consumption, along with additional time and computational resources required for pruning the LoRA matrices; (B) Inferior performance in recovering pruned LLMs compared to both standard LoRA and random rank allocation.}
+    \label{fig:adalora}
+\end{figure}
+
+\subsection{Structural Pruning Framework}\label{structural_pruning_framework}
+
+We adopt the LLM-Pruner \citep{ma2023llm}, a task-agnostic compression method, for structural pruning of large language models. It involves three stages: 
+
+\paragraph{\textbf{Discovery Stage.} }
+This stage identifies clusters of interconnected structures within the LLM. If neuron $N_j$ has only one input ($\operatorname{Deg}^-(N_j)=1$) and is connected to neuron $N_i$ ($N_j\in\operatorname{Out}(N_i)$), then $N_j$ is considered dependent on $N_i$. Starting with any neuron can trigger a cascade of activations, grouping dependent neurons for pruning. The LLM-Pruner \citep{ma2023llm} automatically detects and removes these coupled structures.
+
+\begin{equation}
+\begin{array}{rl}
+     N_j & \in \operatorname{Out}(N_i)  \wedge \operatorname{Deg}^-(N_j) = 1  \Rightarrow N_j \text{ is dependent on } N_i \enskip.
+\end{array}
+\end{equation}
+
+
+\paragraph{\textbf{Estimation Stage.} }
+This stage assesses each cluster's impact on the model's performance to determine which clusters to prune. After grouping the coupled structures, weights within the same group should be pruned simultaneously. We estimate the weight importance using a Taylor expansion:
+\begin{equation}
+\small
+    \begin{aligned}
+    \left| \frac{\partial \mathcal{L}(\mathcal{D})}{\partial W_i^k} W_i^k - \frac{1}{2} \sum_{j=1}^N \left(\frac{\partial \mathcal{L}(\mathcal{D}_j)}{\partial W_i^k} W_i^k\right)^2 + \mathcal{O}\left(\| W_i^k \|^3\right) \right| \enskip,
+    \label{eq:element_final_taylor}
+    \end{aligned}
+\end{equation}
+where $\mathcal{L}$ is the loss for next-token predictions. The group importance is determined by aggregating the scores of its weights using summation, product, max, or last-only methods. The groups are ranked by importance, and lower-significance groups are pruned based on a predefined ratio.
+
+
+\paragraph{\textbf{Recovery Stage.} }
+This stage focuses on mitigating the performance loss from pruning by applying LoRA fine-tuning. The commonly used method is Low-Rank Adaptation (LoRA). The objective is to minimize the performance discrepancy between the pruned and original models, ultimately yielding a recovered LLM. 
+
+The majority of prior work focuses on the Discovery and Estimation stage, but pay less attention to the Recovery Stage. In this paper, we consider recovering the performance of the pruned LLM using a more efficient method.
+
+
+\subsection{Low-Rank Adaptation}\label{low-rank_adaptation}
+In the context of structural pruning for LLMs, LoRA fine-tuning is employed to recover performance with minimal parameter updates. For a pruned LLM consisting of $L$ layers, each layer's weight matrix $\mathbf{W}$ is adjusted using an update matrix $\Delta \mathbf{W}$. This matrix is factorized into two low-rank matrices, $\mathbf{A}$ and $\mathbf{B}$, where $\mathbf{A} \in \mathbb{R}^{r \times d}$ and $\mathbf{B} \in \mathbb{R}^{d \times r}$, with $r$ being a hyperparameter that remains consistent across all layers. The effectiveness of fine-tuning is highly dependent on the chosen rank $r$. In this approach, the original weight matrix $\mathbf{W}$ remains frozen, while only $\Delta \mathbf{W}$, represented by the product $\mathbf{AB}$, is updated. The forward computation can be expressed as:
+
+\begin{equation}
+f(x) = (\mathbf{W} + \Delta \mathbf{W})x = \mathbf{W}x + \mathbf{BA}x \enskip.
+\end{equation}
+Given the rank $r$ is typically much smaller than the dimension $d$, the computational cost is significantly reduced from $d^2$ to $2dr$. This optimization significantly reduces the number of trainable parameters during fine-tuning.
+
+
+
+
+\subsection{Motivation}\label{motivation}
+
+\subsubsection{Dilemma of existing methods}
+
+%
+In the context of large language models (LLMs), the distribution of importance is often uneven across different layers \citep{zhao2024explainability}. Model pruning can amplify this imbalance, resulting in complex network structures. When standard LoRA applies a uniform rank value across all layers, performance recovery becomes less effective. Existing research has demonstrated that assigning distinct rank values across layers can enhance performance \citep{zhang2023adaptive}. Nevertheless, such methods frequently incur excessive computational costs \citep{zhang2024autolora} and may lack generalizability \citep{zhou2025rankadaptor}. For instance, AdaLoRA (Figure \ref{fig:adalora}(A)) initially assigns high ranks and gradually adjusts them during fine-tuning. This strategy leads to substantial memory consumption, as well as additional time and computation for pruning the LoRA matrices. Moreover, due to variations in layer importance and pruning-induced errors, AdaLoRA often fails to identify optimal rank configurations. As illustrated in Figure \ref{fig:adalora}(B), its performance on the 50\%-pruned Llama 1-7B does not outperform random rank assignments.
+
+
+%
+\subsubsection{SVD features}\label{SVD_features}
+We compute SVD for every layer before fine-tuning. This offline step requires negligible extra memory or computation. The resulting singular-value vector indicates the matrix’s intrinsic rank and, by extension, its information density. This estimation indirectly informs the rank size required for LoRA fine-tuning. Layers with steeply decaying spectra generally need fewer LoRA parameters, whereas flatter spectra suggest higher ranks. The singular value vector is derived through SVD, expressed as follows:
+\begin{equation}
+\label{svd}
+A = U \Sigma V^{T},
+\Sigma = \begin{bmatrix} \sigma_1 & 0 & \cdots & 0 \\ 0 & \sigma_2 & \cdots & 0 \\ \vdots & \vdots & \ddots & \vdots \\ 0 & 0 & \cdots & \sigma_r \end{bmatrix}\enskip,
+\end{equation}
+where \( U \) and \( V \) are the left and right singular matrices of \( A \), and \( \Sigma \) is a diagonal matrix. The singular value vector is obtained by flattening \( \Sigma \).
+
+However, the rank required for LoRA fine-tuning cannot be determined solely based on the singular values of the parameters. It is also influenced by factors such as the position of the model layer and the pruning setting. Consequently, a learning-based approach is necessary to capture the complex relationships among these factors.

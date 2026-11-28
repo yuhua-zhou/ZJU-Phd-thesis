@@ -1,0 +1,30 @@
+# LaTeX 编译中间产物
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.lof
+*.log
+*.lot
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
+*.xdv
+*.nav
+*.snm
+*.vrb
+
+# 编译输出目录
+out/
+
+# 调试与临时文件
+debug.log
+
+# OneDrive 冲突副本
+*-DESKTOP-*
+
+# 编辑器
+.vscode/

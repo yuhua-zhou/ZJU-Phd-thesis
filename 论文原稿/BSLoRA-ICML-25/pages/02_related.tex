@@ -1,0 +1,13 @@
+%% --------------------------------- Related Work ---------------------------------
+
+\section{Related Work}\label{related_work}
+
+\subsection{Parameter Sharing of LoRA}\label{parameter_sharing_of_lora}
+
+Recent advances in LoRA-based fine-tuning methods have explored various strategies for sharing LoRA weights to enhance parameter efficiency across multiple tasks. VeRA \citep{kopiczko2024vera} proposes sharing random matrices across all layers, reducing the number of parameters, but it results in some performance trade-offs and increased inference latency due to its high-rank requirements. In addition, Tied-LoRA \citep{adithya2024tied} takes a different approach by sharing LoRA matrices specifically across query, key, and value projection layers, using additional scaling vectors to differentiate the modules. However, its requirement for identical matrix shapes (appliable for q, k, and v matrices) limits flexibility. ShareLoRA \citep{song2024share} devises to share A, B, or AB matrices across layers to reduce parameters, but it is only applicable for the weights with the same shape. In contrast, PRoLoRA \citep{wang2024prolora} employs an intra-layer sharing mechanism with learnable parameters, but it only reduces parameters without capturing global features.
+Additionally, VB-LoRA \citep{li2024vblora} introduces a ``divide-and-share" approach that partitions shared vectors into a vector bank, addressing the limitations of traditional low-rank decomposition across matrix dimensions, modules, and layers. However, this approach selects vectors uniformly without accounting for the internal structure of the model, leading to suboptimal utilization of the model’s internal information.
+
+\subsection{Multi-LoRA Architecture}\label{multi_lora_architecture}
+
+LoRA has demonstrated exceptional resource efficiency and performance in adapting LLMs for specific tasks, driving the demand for a single model capable of handling multiple tasks \citep{agiza2024mtlora}. Several approaches have been proposed to improve their multi-task adaptability. In particular, LoraHub \citep{huang2023lorahub} assembles LoRA modules trained on different tasks to eliminate the need for human expertise and assumptions, enabling effective cross-task generalization. Similarly, MultiLoRA \citep{wang2023multilora} improves adaptability by horizontally expanding LoRA modules and reducing the dominance of top singular vectors observed in LoRA. Building on these advancements, HydraLoRA \citep{tian2024hydralora} introduces an asymmetric architecture that shares a common matrix across tasks while using task-specific matrices for different sub-domains, further enhancing both fine-tuning and inference efficiency.
+

@@ -1,0 +1,248 @@
+%%%%%%%%% results on QWen7B
+\begin{table*}[ht]
+\centering
+\caption{
+Performance comparison on Qwen2.5-7B-Instruct across eight commonsense reasoning benchmarks for different pruning methods at various sparsity levels (14.3\%-57.1\%). \textbf{Boldface} indicates the best performance, and the \underline{Underline} means the second-order performance. \textsc{Buddy} achieves the best or competitive average performance across pruning ratios while using a single multi-budget model.
+}
+\label{tab:result_qwen2.5}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{l|c|c|ccccccccc}
+\toprule
+Method & Pruning & RM Blocks & OBQA & PIQA & BoolQ & SIQA & Hellaswag & ARC-E & ARC-C & Winogrande & Avg. \\
+\midrule
+Dense w/o & - & 0(0.0\%) & 48.80 & 80.30 & 86.33 & 51.59 & 80.48 & 81.94 & 54.95 & 70.96 & 69.42 \\
+\midrule
+Shortened Llama & static  & 4(14.3\%) & \underline{44.80} & \textbf{80.36} & 78.75 & 48.26 & \underline{73.22} & 77.86 & 48.63 & 65.19 & 64.63 \\
+ShortGPT        & static  & 4(14.3\%) & 44.00 & 77.42 & \underline{82.39} & \textbf{50.61} & 72.95 & \underline{79.25} & \underline{50.51} & \textbf{66.77} & \underline{65.49} \\
+SLEB            & static  & 4(14.3\%) & \textbf{45.20} & \underline{79.11} & 76.24 & 48.57 & \textbf{73.25} & 77.90 & 50.34 & 62.90 & 64.19 \\
+PuDDing         & dynamic & 4(14.3\%) & 40.60 & 75.84 & 71.01 & 45.65 & 69.30 & 72.56 & 46.67 & 59.04 & 60.08 \\
+FiRST           & dynamic & 4(14.3\%) & 33.40 & 55.44 & 68.65 & 37.97 & 44.28 & 49.16 & 36.18 & 51.14 & 47.03 \\
+\rowcolor{gray!12}\textsc{Buddy}           & dynamic & 4(14.3\%) & 43.40 & 77.26 & \textbf{84.50} & \underline{48.93} & 73.20 & \textbf{79.88} & \textbf{51.19} & \underline{66.69} & \textbf{65.63} \\
+\midrule
+Shortened Llama & static  & 8(28.6\%) & 39.80 & \underline{74.48} & \underline{65.14} & \underline{45.29} & \underline{62.44} & 67.42 & 40.70 & 57.77 & 56.63 \\
+ShortGPT        & static  & 8(28.6\%) & \underline{41.00} & 73.72 & 56.94 & 43.96 & 62.43 & \underline{70.08} & \underline{41.13} & \underline{59.83} & 56.14 \\
+SLEB            & static  & 8(28.6\%) & \textbf{41.60} & \textbf{75.95} & 55.47 & 43.71 & \textbf{63.86} & \textbf{74.24} & \textbf{42.58} & 56.35 & \underline{56.72} \\
+PuDDing         & dynamic & 8(28.6\%) & 32.20 & 70.89 & 56.02 & 40.23 & 53.64 & 65.11 & 35.41 & 54.85 & 51.04 \\
+FiRST           & dynamic & 8(28.6\%) & 26.00 & 52.34 & 55.96 & 36.18 & 35.43 & 39.52 & 28.07 & 49.01 & 40.32 \\
+\rowcolor{gray!12}\textsc{Buddy}           & dynamic & 8(28.6\%) & 36.40 & 72.52 & \textbf{72.78} & \textbf{46.42} & 59.92 & 68.90 & 40.02 & \textbf{60.77} & \textbf{57.22} \\
+\midrule
+Shortened Llama & static  & 12(42.9\%) & 33.20 & \textbf{71.98} & 46.61 & \underline{41.91} & \textbf{51.90} & \textbf{65.36} & \underline{33.02} & 50.91 & 49.36 \\
+ShortGPT        & static  & 12(42.9\%) & \textbf{37.00} & 67.36 & \underline{57.68} & 41.56 & 48.00 & 59.26 & 32.42 & 52.41 & 49.46 \\
+SLEB            & static  & 12(42.9\%) & \underline{35.60} & \underline{70.35} & 51.16 & \underline{41.91} & \underline{51.23} & \underline{64.56} & \underline{33.02} & \underline{52.88} & \underline{50.09} \\
+PuDDing         & dynamic & 12(42.9\%) & 32.00 & 60.77 & 50.80 & 36.54 & 36.54 & 46.72 & 26.19 & 48.78 & 42.29 \\
+FiRST           & dynamic & 12(42.9\%) & 31.80 & 52.77 & 57.61 & 36.13 & 38.32 & 41.08 & 29.52 & 50.12 & 42.17 \\
+\rowcolor{gray!12}\textsc{Buddy}           & dynamic & 12(42.9\%) & 33.20 & 67.03 & \textbf{60.70} & \textbf{41.97} & 49.25 & 60.27 & \textbf{33.36} & \textbf{56.59} & \textbf{50.30} \\
+\midrule
+Shortened Llama & static  & 16(57.1\%) & 29.20 & 63.06 & 57.49 & 37.10 & 37.34 & 49.16 & 26.11 & 50.91 & 43.80 \\
+ShortGPT        & static  & 16(57.1\%) & 27.20 & 57.13 & \underline{60.76} & 36.95 & 32.13 & 36.24 & 24.91 & 49.41 & 40.59 \\
+SLEB            & static  & 16(57.1\%) & \underline{30.60} & \textbf{66.49} & 45.38 & \textbf{40.23} & \textbf{40.50} & \textbf{56.02} & \underline{27.39} & \textbf{53.12} & \underline{44.96} \\
+PuDDing         & dynamic & 16(57.1\%) & 27.80 & 57.13 & 51.07 & 34.85 & 30.35 & 34.85 & 23.63 & 51.93 & 38.95 \\
+FiRST           & dynamic & 16(57.1\%) & 27.00 & 51.41 & \textbf{62.17} & 34.24 & 26.67 & 25.29 & 24.57 & 50.20 & 37.69 \\
+\rowcolor{gray!12}\textsc{Buddy}           & dynamic & 16(57.1\%) & \textbf{31.80} & \underline{63.98} & 59.08 & \underline{37.21} & \underline{38.15} & \underline{50.38} & \textbf{27.99} & \underline{52.33} & \textbf{45.11} \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+%% --------------------------------- Experiments ---------------------------------
+\section{Experiments}
+
+\subsection{Settings}\label{experiment_settings}
+
+\paragraph{LLMs.} 
+We evaluate \textsc{Buddy} on Llama3-8B,\citep{touvron2023llama}, and Qwen2.5-7B \citep{yang2024qwen} (see Appendix \ref{appendix:LLM} for exact versions).For 32-layer Llama-family models, we evaluate removing 4/8/12/16 blocks, corresponding to 12.5\%, 25\%, 37.5\%, and 50\% depth sparsity. For Qwen2.5-7B-Instruct, which has 28 layers, the same removal counts correspond to 14.3\%, 28.6\%, 42.9\%, and 57.1\% sparsity.
+
+
+
+
+\paragraph{Benchmark.}
+We conduct experiments for these LLMs on the \textbf{Commonsense Reasoning} benchmarks, including BoolQ \citep{clark2019boolq}, PIQA \citep{bisk2020piqa}, HellaSwag \citep{zellers2019hellaswag}, WinoGrande \citep{sakaguchi2021winogrande}, ARC-easy and ARC-challenge \citep{clark2018think}, OpenbookQA \citep{mihaylov2018can}, and SIQA \citep{sap2019siqa}. We employed lm-eval-harness \citep{eval-harness} to create open prompts for the benchmarks and produce the results.
+
+
+\paragraph{Baselines.}
+We compare against recent depth-pruning approaches. \emph{Static} methods:
+\textbf{(1) Shortened LLaMA} \citep{kim2024shortened}, rank blocks $\Delta\text{PPL}$ ;
+\textbf{(2) ShortGPT} \citep{men2024shortgpt}, rank by input–output cosine similarity ;
+\textbf{(3) SLEB} \citep{song2024sleb}, iterative rank layers by $\Delta\text{PPL}$. 
+\emph{Dynamic} methods:
+\textbf{(4) PuDDing} \citep{wee2025pudding}, construct the omission set from the evaluated commonsense benchmarks; 
+\textbf{(5) FiRST} \citep{jain2025first}, add lightweight per-layer linear routers to predict execute/skip decisions. For details on reproduction, please refer to Appendix \ref{app:baselines}.
+
+\paragraph{\textbf{Hyper-parameters and Training Details.}}
+We adopted the popular LoRA ($r=\text{8}$, all linear modules) method to fine-tune the LLMs. We used Alpaca \citep{taori2023stanford} dataset to fine-tune the models. We applied the Value States as the features and adopted the Taylor metric as the prior-knowledge, and set the $\omega$ factor to 0.1. We converted the model precision to BFloat16 and used AdamW as the optimizer with 100 warm-up steps and trained the model with a learning rate of \(1 \times 10^{-4}\) and batch size 8 for 2 epochs. We apply the same training configuration across each baseline. Full training details are in Appendix \ref{app:implementation}.
+
+
+\begin{table*}[t]
+\centering
+\caption{Speed analysis on the Alpaca and SAMSum datasets. The speed is measured as tokens/s.}
+\label{tab:result_speed}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{l|c|cccc|cccc}
+\toprule
+ \multirow{2}{*}{Method} & \multirow{2}{*}{RM Blocks} & \multicolumn{4}{c|}{Alpaca} & \multicolumn{4}{c}{SAMSum} \\
+% \cline{3-10}
+\cmidrule(r){3-10}
+ & & Prefill & Speed up & Decode & Speed Up & Prefill & Speed Up & Decode & Speed Up \\
+\midrule
+Dense & 0(0.0\%) & 1753.16 & $\times$1.00 & 39.48 & $\times$1.00 & 4033.83 & $\times$1.00 & 60.70 & $\times$1.00 \\
+\midrule
+\textsc{Buddy} & 4(12.5\%) & 1991.54 & $\times$1.14 & 40.03 & $\times$1.01 & 4035.68 & $\times$1.00 & 61.28 & $\times$1.01 \\
+\textsc{Buddy} & 8(25\%) & 2440.14 & $\times$1.39 & 46.80 & $\times$1.19 & 4777.07 & $\times$1.18 & 71.91 & $\times$1.18 \\
+\textsc{Buddy} & 12(37.5\%) & 2548.39 & $\times$1.45 & 51.49 & $\times$1.30 & 5476.04 & $\times$1.36 & 79.11 & $\times$1.30 \\
+\textsc{Buddy} & 16(50\%) & 3348.18 & $\times$1.91 & 64.84 & $\times$1.64 & 6581.55 & $\times$1.63 & 99.12 & $\times$1.63 \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\paragraph{Main Results.}
+Across eight commonsense reasoning benchmarks and four sparsity settings, \textbf{\textsc{Buddy}} achieves strong average accuracy and degrades gracefully as pruning increases. It is the best-performing method in most settings and remains competitive in the remaining cases, while using a single trained model to serve multiple budgets. (\Cref{tab:result_llama8b}--\Cref{tab:result_qwen2.5}). On Llama3-8B, \textbf{\textsc{Buddy}} retains approximately 99.9\%, 90.8\%, 80.7\%, and 71.3\% of original accuracy at 12.5\%, 25\%, 37.5\%, and 50\% sparsity, respectively, outperforming both static and dynamic baselines at matched sparsity. On Qwen2.5-7B-Instruct, performance drops are larger overall, but \textbf{\textsc{Buddy}} remains among the best methods across sparsity levels. Results on additional backbones (Llama2-7B and Llama1-13B) are reported in Appendix \ref{app:more_results}. Overall, \textbf{\textsc{Buddy}} attains the best average accuracy in most settings while supporting multiple budgets with a single trained model.
+
+
+% \begin{figure*}[!b]
+% \centering
+% \begin{subfigure}{0.33\linewidth}
+% \includegraphics[width=\linewidth]{figures/decode_decision_bar.pdf}
+% \caption{Inference path count.}
+% \label{fig:sub:decode_decision_bar}
+% \end{subfigure}\hfill
+% \begin{subfigure}{0.66\linewidth}
+% \includegraphics[width=\linewidth]{figures/decode_acc_bar.pdf}
+% \caption{ROUGE-1 (left) and ROUGE-L (right) between Reuse/Recompute.}
+% \label{fig:sub:decode_acc_bar}
+% \end{subfigure}
+% \label{fig:demo}
+% \end{figure*}
+
+\begin{figure*}[!b]
+\centering
+
+% ---------- Figure 1 ----------
+\begin{minipage}{0.33\linewidth}
+\centering
+\includegraphics[width=\linewidth]{figures/decode_decision_bar.pdf}
+\caption{Inference path count.}
+\label{fig:sub:decode_decision_bar}
+\end{minipage}
+\hfill
+% ---------- Figure 2 ----------
+\begin{minipage}{0.66\linewidth}
+\centering
+\includegraphics[width=\linewidth]{figures/decode_acc_bar.pdf}
+\caption{ROUGE-1 (left) and ROUGE-L (right) scores between reuse and recomputation.}
+\label{fig:sub:decode_acc_bar}
+\end{minipage}
+
+\end{figure*}
+
+
+
+% \paragraph{PPL Result}
+
+\subsection{Analysis}
+
+\subsubsection{Speed Analysis}
+We measure end-to-end throughput (tokens/s) on Alpaca and SAMSum for both \emph{prefill} and \emph{decode}. During decoding, we generate 128 tokens. Table \ref{tab:result_speed} shows: (i) speedups are consistently larger in prefill than in decode; (ii) Alpaca exhibits larger prefill gains than SAMSum at matched sparsity; and (iii) speedups increase with sparsity. At very light pruning (12.5\%), per-step routing and gather/scatter overhead offsets (analysized on Appendix \ref{app:inferenece_overhead}) most savings (especially on SAMSum), whereas beyond $\sim$25\% sparsity the benefits clearly outweigh overhead.
+
+
+\subsubsection{Layer Selection Analysis}
+We analyze routing decisions across tasks and inputs. \Cref{fig:heat_map_rm12} summarizes, at 37.5\% sparsity, the per-layer execution frequency averaged over inputs from eight benchmarks. Several blocks are consistently selected (e.g., layers 1--8 and 16--17), while others are frequently skipped (e.g., layers 14, 23, 25, and 27--30). The remaining blocks vary by task: for example, layers 13, 15, and 21 exhibit large variability, being crucial for some datasets but dispensable for others. These results support input- and task-adaptive routing. More results are shown in Appendix \ref{app:speed_analysis}.
+
+
+\subsubsection{Decode Adaptive Analysis}
+\paragraph{Inference path counts.}
+We examine how often the execution path changes during decoding. For Alpaca and SAMSum, we run inference at multiple sparsity levels and count the number of distinct layer masks observed across decoding steps. As shown in \Cref{fig:sub:decode_decision_bar}, path changes are rare at low sparsity (remove 4 blocks), indicating that light pruning yields a largely stable route. At moderate sparsity, the number of distinct paths increases substantially, reflecting stronger context-driven adaptation. The effect is more pronounced on Alpaca than on SAMSum, consistent with longer prompts and richer context evolution in Alpaca.
+
+\paragraph{Performance comparison.}
+We explore whether path recomputation during decoding helps accuracy. We compare two strategies on SAMSum using ROUGE \citep{lin2004rouge}: \emph{Reuse}, which fixes the decode path to the prefill decision, versus \emph{Recompute}, which updates the path at each step using fresh hidden states. As in \Cref{fig:sub:decode_acc_bar}, \emph{Recompute} consistently outperforms \emph{Reuse} on ROUGE-1 and ROUGE-L, indicating that adapting the route to the evolving context yields better summaries without increasing the executed-layer budget.
+
+
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\linewidth]{figures/decision_result_12.pdf}
+\caption{
+A visual illustration of the \textsc{Buddy}'s average decision of each transformer block on 37.5\% sparsity (12 layers removed). The color \textcolor{darkgreen}{green} indicates that the blocks are likely important to be maintained, the color \textcolor{darkgrey}{grey} indicates that the blocks are likely to be pruned, and the color \textcolor{darkyellow}{yellow} means the importance of layers varies across tasks and samples. 
+}
+\label{fig:heat_map_rm12}
+\end{figure*}
+
+
+
+
+
+
+% \subsubsection{Analysis of Budget Predictor}
+% 分析两个case，分别说明我们budget predictor，针对不同的输入分配不同的budget，最好是两个不同难度的case
+
+\subsection{Ablation Study}\label{sec:ablation}
+\paragraph{\textbf{Hidden-State Features.}} 
+We compare three router inputs extracted from the first-layer KV cache: (1) Key states, (2) Value states, and (3) Key+Value via element-wise sum. \Cref{tab:ablation_states} shows that Value states yield the best accuracy at light-to-moderate pruning (12.5\%--37.5\%), while at extreme sparsity (50\%) Key states perform slightly better. The Key+Value variant underperforms, suggesting redundancy and more difficult calibration for the scorer.
+
+\begin{table}[htbp]
+\centering
+\caption{
+Ablation study on Decision Module input using different hidden state representations. Average accuracy (\%) is reported.
+% Results show that Value States perform best under light-to-moderate pruning (12.5\%-37.5\%), 
+}
+\label{tab:ablation_states}
+\resizebox{\linewidth}{!}{
+\begin{tabular}[t]{c|ccc}
+  \toprule
+  RM Blocks & Key States & Value States & Key+Value States \\ 
+  \midrule
+  4(12.5\%)  & \underline{62.12} & \textbf{62.21} & 60.92 \\
+  8(25.0\%)  & \underline{55.71} & \textbf{58.32} & 55.27 \\
+  12(37.5\%) & \underline{50.10} & \textbf{52.44} & 49.34 \\
+  16(50.0\%) & \textbf{45.15} & \underline{44.78} & 43.67 \\
+  \bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{\textbf{Prior Knowledge Fusion.}} 
+We ablate the layer-importance priors used in score fusion: (1) None, (2) $\Delta\text{PPL}$, (3) Cosine dissimilarity, and (4) Taylor/Fisher. Results in \Cref{tab:ablation_prior} show \textbf{Taylor} consistently performs best across pruning ratios. $\Delta\text{PPL}$ lags at mild pruning but becomes competitive at high sparsity (50\%). Overall, strong priors help, especially when compute is tight.
+
+
+\begin{table}[htbp]
+\centering
+\caption{
+Ablation study on prior knowledge integration for score fusion in the Decision Module. Average accuracy (\%) is reported.
+% Taylor scores provide the best performance across all pruning ratios. Strong prior knowledge consistently improves performance,especially under resource constraints.
+}
+\label{tab:ablation_prior}
+\resizebox{\linewidth}{!}{
+\begin{tabular}[t]{c|cccc}
+  \toprule
+  RM Blocks & None & $\Delta\text{PPL}$ & Cosine Similarity & Taylor \\ 
+  \midrule
+  4(12.5\%)  & \underline{62.21} & 60.54 & 62.20 & \textbf{62.63} \\
+  8(25.0\%)  & \underline{58.32} & 55.03 & 58.27 & \textbf{58.44} \\
+  12(37.5\%) & 52.44 & 49.98 & \underline{53.27} & \textbf{53.54} \\
+  16(50.0\%) & 44.78 & \underline{46.45} & 45.93 & \textbf{46.90} \\
+  \bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{\textbf{Omega Coefficient.}} 
+We conducted ablation experiments on the $\omega$ hyperparameter in the Decision Module under different pruning ratios, testing six different $\omega$ values: 0.01, 0.1, 0.3, 0.5, 0.7, and 1.0. As shown in \Cref{tab:ablation_lambda}, $\omega$=0.1 achieved the best performance across all pruning settings. In addition, we found that as $\omega$ increases, performance gradually decreases, meaning that prior knowledge fusion only requires a small amount of guidance, and excessive participation will lead to performance degradation.
+
+\paragraph{\textbf{Layer Selection for Feature Extraction.}} 
+We conduct an ablation study to investigate how the placement of the Decision Module, i.e., extracting contextual information from different transformer layers, affects routing quality. Specifically, we use the KV cache from layers 1 to 4 as the context input on Llama2-7B, and compare the average performance on the commonsense benchmark, as reported in \Cref{tab:ablation_start_layer}. From the results, we observe that at low sparsity levels (12.5\% and 25\%), using the first-layer KV cache achieves the best performance, which validates our original design choice. At higher sparsity levels, the third-layer KV cache yields slightly better results. Overall, choosing the first-layer KV cache as the context-extraction layer is a strong and robust default. When more layers are pruned, however, leveraging a slightly deeper layer as the context-extraction layer can provide richer contextual representations for routing decisions, and thus further improve performance under high sparsity.
+
+
+\begin{table}[htb]
+\centering
+\caption{
+Ablation on the balance coefficient $\omega$. Average accuracy (\%) is reported.
+}
+\label{tab:ablation_lambda}
+\resizebox{\linewidth}{!}{
+\begin{tabular}[t]{c|cccccc}
+  \toprule
+  RM Blocks & $\omega$=0.01 & $\omega$=0.1 & $\omega$=0.3 & $\omega$=0.5 & $\omega$=0.7 & $\omega$=1.0 \\ 
+  \midrule
+  4 (12.5\%)  & \underline{62.24} & \textbf{62.63} & 62.09 & 62.07 & 61.84 & 61.57 \\
+  8 (25.0\%)  & \underline{57.94} & \textbf{58.44} & 57.90 & 57.89 & 57.68 & 56.99 \\
+  12 (37.5\%) & 48.83 & \textbf{53.54} & 52.17 & 51.38 & 44.48 & \underline{53.18} \\
+  16 (50.0\%) & 42.52 & \textbf{46.90} & \underline{43.03} & 34.85 & 35.30 & 34.61 \\
+  \bottomrule
+\end{tabular}}
+\end{table}

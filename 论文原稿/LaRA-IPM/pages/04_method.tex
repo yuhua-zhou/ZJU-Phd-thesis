@@ -1,0 +1,249 @@
+%% --------------------------------- Method ---------------------------------
+\section{Method}\label{method}
+
+\begin{figure*}[!t]
+    \centering
+    \includegraphics[width=\linewidth]{figures/overview.pdf}
+    \caption{LaRA Workflow: In the discovery and estimation phase, we apply the LLM-Pruner \citep{ma2023llm} structured pruning method to generate a pruned version of the LLM. During the recovery phase, we profile the layer features from the pruned LLM, encoding and fusing them into a comprehensive representation. The Rank Allocator then takes the fused encoding as input and predicts optimal rank configurations for LoRA fine-tuning by interacting with the Scoring Model. The results from fine-tuning are subsequently used to incrementally update the Scoring Model.}
+    \label{fig:overview}
+\end{figure*}
+
+
+% Formulation
+\subsection{Formulation}\label{formulation}
+%
+Given the importance of rank configuration in LoRA-based fine-tuning, we formulate the problem as a NAS task \citep{zoph2017neural}. The objective of this NAS formulation is to identify the optimal rank configurations that maximize performance. In a typical NAS setting, multiple rank configurations are sampled and evaluated by fine-tuning the pruned LLM for each configuration. However, a complete fine-tuning process for every rank configuration is computationally expensive, often taking several hours, making it infeasible to evaluate each configuration's performance directly. To overcome this challenge, we draw inspiration from previous works \citep{chen2018learning, ji2023pruning, zhou2025rankadaptor}, which leverage historical training records to train a scoring model, $\mathcal{F}(f, r)$, that predicts the performance score for a given set of layer features \( f \) and rank configuration \( r \). Specifically, these training records consist of various rank configurations and their corresponding performances. The score for a given rank configuration is represented by the average performance across multiple evaluations.
+
+%
+In the NAS setting, diverse rank configurations are typically sampled for comprehensive evaluation. However, the vast search space of possible rank configurations introduces significant practical challenges in efficiently identifying the optimal configuration. To address this, we employ a Policy Network, $\mathcal{P}(f)$, which predicts rank configurations based on the layer features \( f \). The parameters of this Policy Network are then optimized using reinforcement learning techniques \citep{zoph2017neural} to effectively guide the search process towards configurations that maximize model performance.
+
+
+
+% Workflow Overview
+\subsection{Workflow Overview}\label{workflow_overview}
+Building on this formulation, we propose the LaRA framework, as illustrated in Figure \ref{fig:overview}. The workflow of LaRA proceeds as follows. First, we identify the dependency groups of parameters and prune the LLM according to a specified pruning rate, following the methodology of LLM-Pruner \citep{ma2023llm}. Second, we profile each layer of the pruned LLM to extract layer-specific features. These layer features are subsequently processed through three distinct encoders to generate intermediate embeddings. After concatenating the encoded features, a feature fusion module integrates them into a unified embedding. This fused embedding is subsequently fed into the Rank Allocator, where a Policy Network processes the sequence of layer features to predict the optimal rank configuration for each layer. Additionally, a budget constraint is imposed to limit the total number of trainable parameters, which is represented by the sum of rank values across all layers. Finally, we fine-tune the pruned LLM using the predicted rank configurations, updating the Scoring Model iteratively based on the fine-tuning results.
+
+
+\subsection{Feature Selection}\label{feature_selection}
+
+To assign optimal layer-wise rank configurations, we select features that reflect the relative importance of each layer. First, the layer information feature 
+\( \mathit{f_{info}} \) is derived from the singular value distribution of weight matrices, as detailed in Section \ref{SVD_features}. The distribution of singular values reveals the intrinsic dimensionality and informational content of each layer. Layers with sharp decays or long-tail singular spectra often exhibit low-rank structures, suggesting less information density and, therefore, lower importance, requiring fewer rank parameters for recovery. In contrast, layers with flatter spectra suggest higher importance and benefit from larger rank allocation. 
+Second, the pruning ratio feature \( \mathit{f_{prune}} \) reflects structural importance based on the LLM-Pruner strategy \citep{ma2023llm}. Layers with higher pruning ratios are typically less important, while layers preserved with minimal pruning are more critical for maintaining model expressiveness.
+Third, the layer position feature \( \mathit{f_{pos}} \) captures the intuition that layers at different depths have distinct semantic or syntactic roles in LLMs, as supported by prior work \citep{zhang2023adaptive, zhou2025rankadaptor}. This position-dependent importance becomes especially pronounced after structural pruning.
+The final feature vector for each layer is constructed by concatenating these three components: \( f=\{\mathit{f_{info}},\mathit{f_{prune}},\mathit{f_{pos}}\} \).
+
+% Scoring Model
+\subsection{Scoring Model}\label{performance_model}
+
+We design the Scoring Model, $\mathcal{F}(f, r)$, using an LSTM module. It sequentially processes the layer features \( f=\{\mathit{f_{info}},\mathit{f_{prune}},\mathit{f_{pos}}\} \) and the corresponding rank configuration \( r \). Following this, a shared feature extractor encodes common features across tasks, which are then passed to seven individual feed-forward networks (FFNs), each responsible for predicting performance on one of seven evaluation metrics. The final score is computed as the average of these predicted performance values. The model is trained on dataset \( \mathcal{D} \), using the Root Mean Square Error (RMSE) to quantify prediction error. The loss function is defined as:
+\begin{equation}
+\mathcal{L}(\mathcal{F}) = \sum_{j=1}^{M} w_j \sqrt{ \left( \mathcal{F}(f, r)_j - \mathcal{G}(f, r)_j \right)^2 }_{\mathcal{D}}
+\enskip,
+\end{equation}
+where \( \mathcal{G}(f, r)_j \) represents the actual performance of the \( j \)-th metric obtained from fine-tuning the model with features \( f \) and rank configuration \( r \), while \( \mathcal{F}(f, r)_j \) denotes the corresponding predicted performance. Here, \( w_j \) is the weight associated with each metric, and \( M \) is the total number of downstream tasks. The training objective is to minimize the average RMSE loss across all evaluation metrics.
+
+
+
+% Policy Network https://arxiv.org/pdf/1611.01578
+\subsection{Rank Allocator}\label{policy_network}
+
+The \emph{Rank Allocator}, implemented as a policy network $\mathcal{P}(f)$, is responsible for assigning an optimal rank to each transformer layer. Given the concatenated layer features $ f=\{f_{\text{info}},\,f_{\text{prune}},\,f_{\text{pos}}\}$, an LSTM encodes the sequence and the hidden state of each layer is fed to a feed-forward network (FFN) that outputs a discrete rank value. 
+\textcolor{blue}{
+We define the $r = \{2,4,6,8,10,12,14,16\}$ as the candidate rank list, $B$ as the target budget, $S=\sum_i s_i$ as the sum of predicted rank values across all layer, and obtain the normalized $\hat{B}=\mathcal{N}(B)$ and $\hat{S}=\mathcal{N}(S)$ from the normalized function:
+}
+
+\begin{equation}
+\mathcal{N}(x)=\frac{x-r_{min}}{r_{max}-r_{min}} , r_{min}=min(r),r_{max}=max(r) 
+\end{equation}
+
+In the RL framework, we define the candidate rank list $r$ as the action space $\mathcal{A}$, and a \emph{Scoring Model} plays the role of the environment and returns a performance score~$\Upsilon$. The reward function considers both the performance score and the required trainable parameters, aiming to achieve an optimal score under a specified budget constraint. Specifically, the reward function comprises two components: the score $\Upsilon$, which is predicted by the Scoring Model, and a penalty term $\Gamma$, which accounts for deviations from the budget constraint. The penalty $\Gamma$ is defined by:
+
+\begin{equation}
+\Gamma = \left \{
+\begin{array}{ll}
+    |\hat{S} - \hat{B}| & \text{if } \hat{S} \leq \hat{B},  \\
+    (1 + \hat{S} - \hat{B})^2 & \text{if } \hat{S} > \hat{B},
+\end{array}
+\right.
+\end{equation}
+
+The reward function is designed to encourage rank configurations that adhere to the given parameter budget as much as possible. Thus, when \( \hat{S} \leq \hat{B} \), we use mean absolute error (MAE) to calculate the penalty term to allocate more trainable parameters to achieve better performance. In addition, we add a larger penalty term when \( \hat{S} > \hat{B} \)  to strictly meet our budget constraints. Specifically, we use the mean we use mean square error (MSE) method to amplify the error to increase the penalty value. In addition, we add a constant term of 1 to ensure that the penalty is greater than calculated by MAE. The final reward $\mathcal{R}$ is then defined as:
+
+
+\begin{equation}
+\mathcal{R} = \Upsilon - \lambda \log(1 + \Gamma),
+\end{equation}
+where \( \Upsilon \) denotes the performance score of the predicted rank configuration, and \( \lambda \) is a scaling factor for the penalty. We use a logarithmic function to smooth the penalty and add 1 inside it to ensure a positive penalty term.
+
+
+To optimize the Policy Network parameters, we employ a policy gradient-based method, maximizing the expected reward \( J(\theta_c) \):
+\begin{equation}
+J(\theta_c) = \mathbb{E}_{P(a_{1:T}; \theta_c)}[\mathcal{R}].
+\end{equation}
+
+Since the reward signal \( \mathcal{R} \) is non-differentiable, we use the policy gradient to iteratively update \( \theta_c \) as follows:
+\begin{equation}
+\nabla_{\theta_c} J(\theta_c) = \frac{1}{m} \sum_{k=1}^m \sum_{t=1}^T \nabla_{\theta_c} \log P(a_t | a_{t-1:1}; \theta_c) \mathcal{R}_k,
+\end{equation}
+where \( m \) is the number of sampled architectures per batch, and \( T \) is the number of ranks the Policy Network must predict to design a neural network architecture. 
+ 
+
+% --------------------------------- Implementation ---------------------------------
+\section{Implementation}\label{implemetation}
+
+%% fine-tuning dataset
+\subsection{Dataset}\label{dataset}
+
+We construct a dedicated dataset to train both the Scoring Model and Rank Allocator, enabling accurate performance prediction and rank assignment. We collect $\sim$1k fine-tuning records of Llama 1-7B and Vicuna-7B models under the pruning settings of 20\%, 25\%, 30\%, and 50\%. The dataset format is depicted in Listing \ref{lst:dataset}. Each record contains the \textit{model name}, \textit{the pruning setting}, \textit{ranks}, and \textit{layer information} for each layer, and the subsequent performance of each metric. The distribution of the dataset is provided in Table \ref{tab:dataset}.
+
+
+To enhance training performance and robustness, we apply data augmentation to the original data set, 
+\textcolor{blue}{
+following the methods proposed by \citep{wei2019eda, xiang2021lexical}, where they identify that swapping items or randomly modifying an item from sequence has little performance influence. Specifically, we first define a \textit{\_swap} method that randomly interchanges two rank values within the \textit{rank\_list} to augment the data. Secondly, we established a \textit{\_modify} method that randomly alters the rank values in the \textit{rank\_list}. The augmented data share the same label with the original data. 
+}
+We selected a subset of data from the existing dataset for augmentation. To achieve a more balanced data distribution, before data augmentation, we conducted a statistical analysis based on current data, counting the number of data instances for different models at various pruning settings. The sampling probability for the data was determined by the inverse of the number of instances for each model. For the sampled data, we randomly chose either the \textit{\_swap} or \textit{\_modify} method to augment the existing data. Ultimately, we augmented the existing data by 10,000 entries for training and 500 for testing.
+
+\begin{table}[!bth]
+  \centering
+  \caption{The data distribution of our datasets. The \underline{Original} means the original count of each pruning setting, and \underline{Augmented} indicates the augmented count for each pruning setting.}
+  \label{tab:dataset}
+  \resizebox{0.7\linewidth}{!}{
+  \begin{tabular}{@{}c|cc|cc@{}}
+    \toprule
+    \multirow{2}{*}{{\makecell[c]{Pruning \\ Setting}}}
+      & \multicolumn{2}{c|}{llama7B}
+      & \multicolumn{2}{c}{vicuna7B} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5} 
+      & Original & Augmented 
+      & Original & Augmented  \\
+    \midrule
+    Rate = 20\% & 73 & 1,339 & 66 & 1,365 \\
+    Rate = 25\% & 61 & 1,352 & 66 & 1,388 \\
+    Rate = 30\% & 46 & 1,353 & 55 & 1,340 \\
+    Rate = 50\% & 238 & 1,356 & 223 & 1,391 \\
+    \bottomrule
+  \end{tabular}}%
+\end{table}
+
+\subsection{Profiling}\label{profiling} 
+
+\textcolor{black}{
+We profile each layer of the pruned LLM to extract key layer features \( f = \{f_{\mathit{pos}}, f_{\mathit{info}}, f_{\mathit{prune}}\} \), which serve as inputs for predicting the optimal rank. We represent layer information using Singular Values, which are commonly utilized in matrix compression and are closely related to the rank of the parameter matrix. Specifically, we perform Singular Value Decomposition (SVD) (Eq. \ref{svd}) on each layer’s weight matrix to estimate structural information density. Given the varied pruning settings across layers, the lengths of these vectors differ. To standardize their dimensions, each Singular Value vector is zero-padded or truncated to match the model’s hidden dimension \( hidden\_dim \). Finally, we average the Singular Value vectors by position to derive \( f_{\mathit{info}} \).
+}
+
+\noindent\begin{minipage}{\textwidth}
+\begin{lstlisting}[
+label=lst:dataset,
+language=python, 
+caption={The dataset structure and a sample instance.}]
+[{
+  # model name
+  "name": "llama-7b_0.25",
+  # layer information for each layer
+  "layer_info": [
+    [2.9,2.86,2.77, ... ,0.01,0.005],
+    ... ...
+  ],
+  # rank value for each layer
+  "rank_list": [8,8,2,2, ... ,4,12,8],
+  # pruning setting for each layer
+  "pruning_rate_list": [0,0.32, ... ,0],
+  # subsequent performance
+  "performance": {
+    "boolq": 0.6296636085626911,
+    "piqa": 0.7568008705114254,
+    "hellaswag": 0.6605257916749652,
+    "winogrande": 0.6148382004735596,
+    "arc_easy": 0.6245791245791246,
+    "arc_challenge": 0.3626279863481229,
+    "openbookqa": 0.388
+  }
+}]
+\end{lstlisting}
+\end{minipage}
+
+\subsection{Encoders}\label{encoders} 
+
+\textcolor{blue}{
+We encode the layer features \( f = \{f_{info}, f_{prune}, f_{pos}\} \) and rank values \( f_{rank} \) into a unified embedding space: 
+(1) \textbf{Information Encoder} summarizes the per‑layer singular values by adaptive average pooling, followed by standardization (zero mean, unit variance) to obtain $E_{info} \in \mathbb{R}^{1 \times d}$; 
+(2) \textbf{Prune Encoder} broadcasts the pruning ratio to the hidden dimension to form $E_{prune} \in \mathbb{R}^{1 \times d}$; 
+Similarly, (3) \textbf{Rank Encoder} normalizes the rank and broadcast it to obtain $E_{rank} \in \mathbb{R}^{1 \times d}$; 
+(4) \textbf{Position Encoder} adopts a sinusoidal positional encoding (as in Transformer models) to produce $E_{pos} \in \mathbb{R}^{1 \times d}$. 
+These encodings are used by both the Scoring Model and the Rank Allocator. For the details, please refer to Figure \ref{fig:encoders}.
+}
+
+
+
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/encoders.pdf}
+\caption{The details of the Encoders and Feature Fusion module. We use the mean value of SVD to encode the layer information, the ones-vector to encode the pruning setting and rank value, and the position encoding to encode the position feature. We use the Multi-Head Attention method to fuse the layer features.}
+\label{fig:encoders}
+\end{figure}
+
+
+\subsection{Feature Fusion}\label{feature_fusion}
+% Using distinct encoders, we obtain unique feature encodings $E=\{E_{\text{info}},E_{\text{prune}},E_{\text{rank}},E_{\text{pos}}\}$ for each input features. Subsequently, these heterogeneous feature encodings must be fused to prepare them as input for the Scoring Model and Rank Allocator. To achieve this fusion, we employ a multi-head self-attention mechanism to capture interdependencies among different features. Specifically, we begin by vertically concatenating the embeddings of each feature encoding to get the combined encoding $E \in \mathbb{R}^{3 \times d}$, allowing them to be processed jointly. We then apply a self-attention mechanism to compute cross-feature relevance, enabling the model to weigh each input feature in context. After self-attention, the fused features are flattened and passed through an FFN to produce a final embedding of size $\hat{E} \in \mathbb{R}^{1 \times d}$. Finally, the position encoding $E_{pos} \in \mathbb{R}^{3 \times d}$ is added element-wise to the fused representation. For more details on the encoder fusion process, please refer to Figure \ref{fig:encoders}.
+
+\textcolor{blue}{
+From the encoders we obtain feature encodings $E=\{E_{\text{info}},E_{\text{prune}},E_{\text{rank}},E_{\text{pos}}\}$. Then, we concatenate $E_{\text{info}},E_{\text{prune}},E_{\text{rank}}$ along the feature axis to form a $3\times d$ tensor and apply multi-head self-attention to capture cross-feature dependencies. The attended representation is flattened and passed through an FFN layer to yield a $\hat{E} \in \mathbb{R}^{1 \times d}$ embedding. 
+Finally, we add the positional encoding $E_{\text{pos}}$ element-wise to inject layer-order information. This fused embedding serves as the input to both the Scoring Model and the Rank Allocator.
+}
+
+\subsection{Scoring Model}\label{scoring_model}
+\paragraph{\textbf{Design}. }
+\textcolor{blue}{
+The Scoring Model is designed as a multi-objective regression model for predicting performance across multiple evaluation metrics. It takes the fused encoding \( \hat{E} \in \mathbb{R}^{1 \times d} \) as input. We treat the layer structure as a sequence and processes the layer representations sequentially via an LSTM to capture layer-wise dependencies and structural information. 
+Then, an MLP further processes the shared features, and finally a series of multi-head predictors predict the performance for each metric. This design allows the model to address multiple performance criteria simultaneously, ensuring flexibility and robustness. An illustration of the full model architecture is provided in Figure \ref{fig:overview}.
+}
+
+\paragraph{\textbf{Train}. }
+The Scoring Model is trained on the constructed dataset \( \mathcal{D} \) to achieve high predictive accuracy for each metric. The hidden dimension \( d \) is set to 128, and the model is trained for 50 epochs using the Adam optimizer with an initial learning rate of \( 1 \times 10^{-3} \). A cosine annealing learning rate scheduler (CosineAnnealingLR) is employed to adaptively adjust the learning rate during training, and \( L_2 \) regularization with a coefficient of \( 1 \times 10^{-4} \) mitigates overfitting. Figure \ref{fig:training_loss}(A) and (B) show the training and validation loss curves, indicating the model's ability to learn underlying relationships between input encodings and target metrics. The steady decline in loss over training epochs demonstrates the model’s ability to produce consistently accurate predictions.
+
+\paragraph{\textbf{Evaluation}. }
+\textcolor{blue}{
+We evaluate the trained \emph{Scoring Model} on a held-out test set. For each sample, we compute the \textit{MAE ratio} (i.e., MAE divided by the ground-truth performance) under various pruning configurations and tasks. As shown in Figure \ref{fig:scoring_performance} (left and middle), the vast majority of per-sample errors are below 3\%, and the task-level mean errors are all under 5\%, indicating that the model provides accurate predictions of absolute performance. We further analyze sample-level rank correlation: Figure \ref{fig:scoring_performance} (right) shows strong agreement between predicted and true orderings, with particularly tight alignment in the lower-rank region. Taken together, these results demonstrate that the \emph{Scoring Model} reliably captures both the absolute performance and the relative performance ordering across samples.
+}
+
+
+
+
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=1.0\linewidth]{figures/scoring_performance.pdf}
+\caption{
+Evaluation of Scoring Model. Left: MAE ratio across pruning settings. Mid: MAE ratio across tasks. Right: sample rank correlation.
+}
+\label{fig:scoring_performance}
+\end{figure}
+
+
+
+
+\subsection{Rank Allocator}\label{rank_allocator} 
+\paragraph{\textbf{Design}. }
+The Rank Allocator shares a similar architecture with the Scoring Model but is structured as a classification model, where each class represents a specific rank value used in LoRA fine-tuning. It takes the fused encoding \( E \in \mathbb{R}^{1 \times d} \) as input, and an LSTM module sequentially processes the layer-wise features to predict a rank value for each layer. 
+% This layer-wise approach enables dynamic rank assignment tailored to each layer’s structural characteristics. 
+The detailed architecture is shown in Figure \ref{fig:overview}.
+The Rank Allocator is optimized using a policy-gradient RL method to learn rank configurations in an end-to-end fashion. Initially, we use the offline RL method to pre-train the model on the dataset \( \mathcal{D} \), leveraging historical reward data to understand action-reward relationships. Subsequently, states are sampled, actions (rank selections) are predicted, and their associated rewards are computed. Each state is represented by the fused feature \( \hat{E} \in \mathbb{R}^{1 \times d} \). To stabilize learning and encourage exploration, we employ an experience replay buffer to store historical trajectories (rank-reward pairs). Mini-batches of trajectories are periodically sampled from the buffer to update the model parameters, while new trajectories are added. When the buffer reaches capacity, lower-reward trajectories are removed to retain the most valuable experiences.
+
+\paragraph{\textbf{Train}. }
+The model is trained with a batch size of 128 using the Adam optimizer and a learning rate of \(1 \times 10^{-3}\). To encourage diverse action exploration, the replay buffer is initially populated with random trajectories, and the action selection temperature is set to 2. Training spans 30,000 epochs, with the loss and entropy curves shown in Figure \ref{fig:training_loss}(C) and (D), demonstrating performance convergence. During inference, a parameter budget limits the additional parameters introduced. 
+\textcolor{blue}{
+The Rank Allocator iteratively samples 5,000 candidate rank configurations (with $\text{seed}=\text{1234}$) and evaluates their rewards. It then selects the configuration that maximizes the expected reward under the budget constraint (accepted if within budget; otherwise sample again). This ensures a balance between performance and resource constraints, enabling efficient inference under limited overhead.
+}
+
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.8\linewidth]{figures/training_loss.pdf}
+\caption{
+(A) Training loss of the Scoring Model across different evaluation metrics.
+(B) Testing loss of the Scoring Model across evaluation metrics.
+(C) Training loss of the Rank Allocator.
+(D) Training entropy of the Rank Allocator.}
+\label{fig:training_loss}
+\end{figure}
+

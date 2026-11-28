@@ -1,0 +1,585 @@
+% Auto-migrated figures/tables/algorithms from the original Overleaf project.
+% Captions are retained close to the paper version in this first full-content migration.
+
+% ---- lara source 03_background.tex, block 01 (figure) ----
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/lara/adalora.pdf}
+    \caption[统一rank在剪枝恢复中的局限]{Limitations of AdaLoRA on a 50\% pruned Llama 1-7B. (A) High initial memory consumption, along with additional time and computational resources required for pruning the LoRA matrices; (B) Inferior performance in recovering pruned LLMs compared to both standard LoRA and random rank allocation.}
+    \label{lara:fig:adalora}
+\end{figure}
+
+% ---- lara source 04_method.tex, block 02 (figure*) ----
+\begin{figure}[!t]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/lara/overview.pdf}
+    \caption[LaRA总体框架]{LaRA Workflow: In the discovery and estimation phase, we apply the LLM-Pruner \citep{ma2023llm} structured pruning method to generate a pruned version of the LLM. During the recovery phase, we profile the layer features from the pruned LLM, encoding and fusing them into a comprehensive representation. The Rank Allocator then takes the fused encoding as input and predicts optimal rank configurations for LoRA fine-tuning by interacting with the Scoring Model. The results from fine-tuning are subsequently used to incrementally update the Scoring Model.}
+    \label{lara:fig:overview}
+\end{figure}
+
+% ---- lara source 04_method.tex, block 03 (table) ----
+\begin{table}[!bth]
+  \centering
+  \caption[LaRA训练与测试数据集构成]{The data distribution of our datasets. The \underline{Original} means the original count of each pruning setting, and \underline{Augmented} indicates the augmented count for each pruning setting.}
+  \label{lara:tab:dataset}
+  \resizebox{0.7\linewidth}{!}{
+  \begin{tabular}{@{}c|cc|cc@{}}
+    \toprule
+    \multirow{2}{*}{{\makecell[c]{Pruning \\ Setting}}}
+      & \multicolumn{2}{c|}{llama7B}
+      & \multicolumn{2}{c}{vicuna7B} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5} 
+      & Original & Augmented 
+      & Original & Augmented  \\
+    \midrule
+    Rate = 20\% & 73 & 1,339 & 66 & 1,365 \\
+    Rate = 25\% & 61 & 1,352 & 66 & 1,388 \\
+    Rate = 30\% & 46 & 1,353 & 55 & 1,340 \\
+    Rate = 50\% & 238 & 1,356 & 223 & 1,391 \\
+    \bottomrule
+  \end{tabular}}%
+\end{table}
+
+% ---- lara source 04_method.tex, block 04 (figure) ----
+\begin{figure}[htb]
+\centering
+\includegraphics[width=0.8\linewidth]{body/graduate/figures/lara/encoders.pdf}
+\caption[层特征编码器结构]{The details of the Encoders and Feature Fusion module. We use the mean value of SVD to encode the layer information, the ones-vector to encode the pruning setting and rank value, and the position encoding to encode the position feature. We use the Multi-Head Attention method to fuse the layer features.}
+\label{lara:fig:encoders}
+\end{figure}
+
+% ---- lara source 04_method.tex, block 05 (figure) ----
+\begin{figure}[h]
+\centering
+\includegraphics[width=1.0\linewidth]{body/graduate/figures/lara/scoring_performance.pdf}
+\caption[Scoring Model预测性能]{
+Evaluation of Scoring Model. Left: MAE ratio across pruning settings. Mid: MAE ratio across tasks. Right: sample rank correlation.
+}
+\label{lara:fig:scoring_performance}
+\end{figure}
+
+% ---- lara source 04_method.tex, block 06 (figure) ----
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.8\linewidth]{body/graduate/figures/lara/training_loss.pdf}
+\caption[Scoring Model训练收敛曲线]{
+(A) Training loss of the Scoring Model across different evaluation metrics.
+(B) Testing loss of the Scoring Model across evaluation metrics.
+(C) Training loss of the Rank Allocator.
+(D) Training entropy of the Rank Allocator.}
+\label{lara:fig:training_loss}
+\end{figure}
+
+% ---- lara source 05_evaluation.tex, block 07 (table*) ----
+\begin{table}[!htb]
+\centering
+\caption[Llama-7B不同剪枝率主结果]{
+Zero-Shot performance comparison of LaRA and baseline on Llama 1-7B with different pruning settings. \textbf{Boldface} indicates the best performance for each benchmark/average metric. Underline means the second order performance. 
+}
+\label{lara:tab:llama7b}
+\resizebox{0.95\textwidth}{!}{\begin{tabular}{@{}c|l|lc|cccccccc@{}}
+    \toprule
+    & Pruning Rate & Methods & \# params & BoolQ & PIQA & HellaSwag & WinoG. & ARC-e & ARC-c & OBQA & Avg. \\
+    
+    \midrule
+    \multirow{25}{*}{\rotatebox{90}{Llama 1-7B}} 
+    & {\parbox{1.8cm}{Rate = 0\%}} & N/A & - & 73.15  & 78.24  & 73.00  & 67.01  & 67.38  & 41.38  & 42.40  & 63.22 \\
+    
+    \cmidrule[0.03em]{2-12}
+   & \multirow{6}{*}{Rate = 20\%} 
+    & w/o Tuning     & -       & 62.84 & 75.95 & 66.62 & 58.33 & 62.08 & 37.12 & 40.40 & 57.62 \\
+    &                 & LoRA$_{r=8}$ & 17.42M & 62.51 & 76.99 & \textbf{68.61} & \textbf{62.90} & 63.59 & 37.03 & 40.40 & 58.86 \\
+    &                 & AdaLoRA      & 26.13M & \underline{66.12} & 76.06 & 68.26 & 59.04 & 62.75 & \underline{37.37} & \textbf{41.00} & 58.66 \\
+    &                 & LoRA-GA      & 17.42M & 62.17 & 74.27 & 64.04 & 60.38 & 64.73 & 35.67 & 38.20 & 57.06 \\
+    &                 & LoRA-Pro     & 17.42M & 65.87 & \textbf{77.20} & 68.34 & 60.46 & \textbf{65.57} & 37.12 & \underline{40.60} & \underline{59.31} \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}12.95M
+      & \cellcolor{skyblue}\textbf{68.07}
+      & \cellcolor{skyblue}\underline{77.09}
+      & \cellcolor{skyblue}\underline{68.50}
+      & \cellcolor{skyblue}\underline{61.72}
+      & \cellcolor{skyblue}\underline{65.19}
+      & \cellcolor{skyblue}\textbf{37.46}
+      & \cellcolor{skyblue}\underline{40.60}
+      & \cellcolor{skyblue}\textbf{59.81} \\
+
+    \cmidrule[0.03em]{2-12}
+    & \multirow{6}{*}{Rate = 25\%} 
+    & w/o Tuning     & -       & 59.24 & 73.61 & 63.52 & 55.88 & 59.85 & 35.92 & \textbf{39.80} & 55.40 \\
+    &                 & LoRA$_{r=8}$ & 16.73M & \underline{62.20} & \underline{75.73} & \underline{65.77} & \textbf{64.25} & 60.48 & 35.24 & \underline{39.40} & \underline{57.58} \\
+    &                 & AdaLoRA      & 25.09M & 60.34 & 75.14 & 65.06 & 57.85 & 61.78 & \underline{37.20} & \textbf{39.80} & 56.74 \\
+    &                 & LoRA-GA      & 16.73M & 58.13 & 73.72 & 61.52 & 58.80 & 61.24 & 35.41 & 37.60 & 55.20 \\
+    &                 & LoRA-Pro     & 16.73M & 61.80 & 75.24 & \underline{65.77} & 59.75 & \textbf{63.30} & \underline{37.20} & 39.00 & 57.44 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}12.48M
+      & \cellcolor{skyblue}\textbf{66.06}
+      & \cellcolor{skyblue}\textbf{76.06}
+      & \cellcolor{skyblue}\textbf{66.24}
+      & \cellcolor{skyblue}\underline{60.69}
+      & \cellcolor{skyblue}\underline{62.92}
+      & \cellcolor{skyblue}\textbf{37.29}
+      & \cellcolor{skyblue}39.00
+      & \cellcolor{skyblue}\textbf{58.32} \\
+
+    \cmidrule[0.03em]{2-12}
+    & \multirow{6}{*}{Rate = 30\%} 
+    & w/o Tuning     & -       & 55.69 & 71.87 & 58.98 & 56.75 & 54.25 & 33.28 & 38.20 & 52.72 \\
+    &                 & LoRA$_{r=8}$ & 16.10M & 62.35 & \textbf{75.08} & \textbf{63.49} & \textbf{63.06} & 58.88 & 34.04 & \textbf{39.20} & \underline{56.59} \\
+    &                 & AdaLoRA      & 25.09M & 60.73 & 73.72 & 61.38 & 58.09 & 57.83 & \textbf{34.81} & 38.40 & 55.00 \\
+    &                 & LoRA-GA      & 16.10M & 62.23 & 72.80 & 57.99 & 56.51 & 57.87 & 32.68 & 36.40 & 53.78 \\
+    &                 & LoRA-Pro     & 16.10M & \underline{63.15} & \underline{74.81} & 63.10 & 58.56 & \textbf{60.19} & \underline{34.73} & \textbf{39.20} & 56.25 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}14.32M
+      & \cellcolor{skyblue}\textbf{63.21}
+      & \cellcolor{skyblue}74.54
+      & \cellcolor{skyblue}\underline{63.24}
+      & \cellcolor{skyblue}\underline{62.59}
+      & \cellcolor{skyblue}\underline{59.55}
+      & \cellcolor{skyblue}34.04
+      & \cellcolor{skyblue}\underline{39.00}
+      & \cellcolor{skyblue}\textbf{56.60} \\
+
+    \cmidrule[0.03em]{2-12}
+    & \multirow{6}{*}{Rate = 50\%} 
+    & w/o Tuning     & -       & \underline{57.98} & 60.99 & 35.13 & 52.25 & 33.63 & 27.22 & 35.00 & 43.17 \\
+    &                 & LoRA$_{r=8}$ & 13.50M & 52.72 & \textbf{69.04} & \underline{46.19} & 51.93 & \underline{45.92} & 27.47 & \underline{36.00} & \underline{47.04} \\
+    &                 & AdaLoRA      & 20.25M & 55.35 & 63.60 & 39.79 & \underline{53.28} & 38.43 & \underline{27.82} & \textbf{37.20} & 45.07 \\
+    &                 & LoRA-GA      & 13.50M & 46.79 & 66.49 & 41.95 & 51.46 & 43.86 & 27.73 & 33.80 & 44.58 \\
+    &                 & LoRA-Pro     & 13.50M & \textbf{58.87} & 66.49 & 43.83 & 50.59 & 43.35 & 27.56 & 34.60 & 46.47 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}10.50M
+      & \cellcolor{skyblue}57.61
+      & \cellcolor{skyblue}\underline{68.93}
+      & \cellcolor{skyblue}\textbf{47.19}
+      & \cellcolor{skyblue}\textbf{53.51}
+      & \cellcolor{skyblue}\textbf{47.14}
+      & \cellcolor{skyblue}\textbf{28.24}
+      & \cellcolor{skyblue}\underline{36.00}
+      & \cellcolor{skyblue}\textbf{48.35} \\
+
+    \bottomrule
+    
+\end{tabular}}
+\end{table}
+
+% ---- lara source 05_evaluation.tex, block 08 (table*) ----
+\begin{table}[!htb]
+\centering
+\caption[Vicuna-7B不同剪枝率主结果]{
+Zero-Shot performance comparison of LaRA and baseline on Vicuna-7B with different pruning settings. \textbf{Boldface} indicates the best performance for each benchmark/average metric. Underline means the second order performance. 
+}
+\label{lara:tab:vicuna7b}
+\resizebox{0.95\textwidth}{!}{\begin{tabular}{@{}c|l|lc|cccccccc@{}}
+    \toprule
+    & Pruning Rate & Methods & \# params & BoolQ & PIQA & HellaSwag & WinoG. & ARC-e & ARC-c & OBQA & Avg. \\
+    
+    \midrule
+    \multirow{25}{*}{\rotatebox{90}{Vicuna-7B}} 
+    & {\parbox{1.8cm}{Rate = 0\%}} & N/A & - & 75.72  & 77.09  & 71.06  & 67.80  & 68.98  & 39.93  & 42.40  & 63.28  \\
+
+    \cmidrule[0.03em]{2-12}
+    &\multirow{6}{*}{Rate = 20\%} 
+    & w/o Tuning     & -       & 52.35 & 76.28 & 64.81 & 59.67 & 65.91 & 37.20 & 40.00 & 56.60  \\
+    &                & LoRA$_{r=8}$ & 17.42M & 47.80 & \underline{77.20} & \textbf{66.96} & \underline{64.01} & \underline{66.54} & 37.97 & 40.00 & 57.21  \\
+    &                & AdaLoRA      & 26.13M & 55.11 & \textbf{77.26} & 66.08 & 61.64 & 66.20 & \underline{38.23} & 39.80 & 57.76  \\
+    &                & LoRA-GA      & 17.42M & 56.39 & 69.15 & 58.19 & 52.80 & 47.01 & 31.74 & 28.20 & 49.07 \\
+    &                & LoRA-Pro     & 17.42M & 49.88 & 75.41 & 66.84 & 63.54 & \textbf{67.76} & \textbf{38.48} & \underline{40.40} & 57.47 \\
+    &                & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}17.42M
+      & \cellcolor{skyblue}\textbf{58.07}
+      & \cellcolor{skyblue}77.15
+      & \cellcolor{skyblue}\underline{66.90}
+      & \cellcolor{skyblue}\textbf{64.40}
+      & \cellcolor{skyblue}66.37
+      & \cellcolor{skyblue}37.80
+      & \cellcolor{skyblue}\textbf{40.60}
+      & \cellcolor{skyblue}\textbf{58.76} \\
+
+    \cmidrule[0.03em]{2-12}
+    &\multirow{6}{*}{Rate = 25\%} 
+    & w/o Tuning     & -       & 43.91 & 74.76 & 61.59 & 57.22 & 63.68 & \textbf{36.43} & 39.80 & 53.91 \\
+    &                & LoRA$_{r=8}$ & 16.73M & \underline{53.06} & 74.86 & 64.04 & 60.77 & 62.67 & 35.41 & \underline{40.00} & \underline{55.83} \\
+    &                & AdaLoRA      & 25.09M & 49.63 & \textbf{76.06} & 63.03 & 60.30 & \textbf{65.07} & \textbf{37.29} & 39.20 & 55.80 \\
+    &                & LoRA-GA      & 16.73M & 46.85 & 70.95 & 59.02 & 51.78 & 53.91 & 32.00 & 31.80 & 49.47 \\
+    &                & LoRA-Pro     & 16.73M & 43.30 & 74.81 & 64.15 & \underline{61.33} & \underline{64.06} & 35.41 & \underline{40.00} & 54.72 \\
+    &                & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}16.73M
+      & \cellcolor{skyblue}\textbf{55.81}
+      & \cellcolor{skyblue}\underline{75.57}
+      & \cellcolor{skyblue}\textbf{64.44}
+      & \cellcolor{skyblue}\textbf{61.48}
+      & \cellcolor{skyblue}63.89
+      & \cellcolor{skyblue}35.24
+      & \cellcolor{skyblue}\textbf{40.80}
+      & \cellcolor{skyblue}\textbf{56.75} \\
+
+    \cmidrule[0.03em]{2-12}
+    & \multirow{6}{*}{Rate = 30\%} 
+    & w/o Tuning     & -       & 43.12 & 73.45 & 55.69 & 57.14 & 58.92 & 34.30 & 37.80 & 51.49 \\
+    &                 & LoRA$_{r=8}$ & 16.10M & \underline{61.04} & \textbf{75.63} & 60.83 & \underline{60.22} & \textbf{61.28} & \textbf{34.90} & \underline{38.80} & \underline{56.10} \\
+    &                 & AdaLoRA      & 24.15M & 49.05 & 74.76 & 58.62 & 58.48 & \underline{60.94} & \underline{34.39} & \textbf{39.00} & 53.61 \\
+    &                 & LoRA-GA      & 16.10M & 42.23 & 69.15 & 55.29 & 54.06 & 46.21 & 32.00 & 34.20 & 47.59 \\
+    &                 & LoRA-Pro     & 16.10M & 52.81 & 74.10 & \underline{60.86} & 59.91 & 60.31 & 29.44 & 38.20 & 53.66 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}14.08M
+      & \cellcolor{skyblue}\textbf{63.06}
+      & \cellcolor{skyblue}\textbf{75.63}
+      & \cellcolor{skyblue}\textbf{61.14}
+      & \cellcolor{skyblue}\textbf{60.77}
+      & \cellcolor{skyblue}60.10
+      & \cellcolor{skyblue}34.30
+      & \cellcolor{skyblue}38.40
+      & \cellcolor{skyblue}\textbf{56.20} \\
+
+    \cmidrule[0.03em]{2-12}
+    & \multirow{6}{*}{Rate = 50\%} 
+    & w/o Tuning     & -       & \textbf{62.29} & 60.23 & 33.94 & \textbf{54.54} & 35.06 & \underline{27.99} & \underline{33.80} & 43.98 \\
+    &                 & LoRA$_{r=8}$ & 13.50M & 60.12 & \underline{67.95} & \underline{44.18} & 51.07 & \underline{48.19} & \textbf{28.24} & 33.60 & \underline{47.62} \\
+    &                 & AdaLoRA      & 20.25M & \underline{62.14} & 64.31 & 38.78 & 52.41 & 43.64 & 26.45 & 33.20 & 45.85 \\
+    &                 & LoRA-GA      & 13.50M & 60.58 & 64.20 & 39.53 & 50.67 & 40.95 & 25.68 & 29.20 & 44.40 \\
+    &                 & LoRA-Pro     & 13.50M & \textbf{62.29} & 61.64 & 36.50 & \underline{53.35} & 39.18 & 27.13 & 33.00 & 44.73 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}14.08M
+      & \cellcolor{skyblue}57.98
+      & \cellcolor{skyblue}\textbf{68.44}
+      & \cellcolor{skyblue}\textbf{44.35}
+      & \cellcolor{skyblue}51.62
+      & \cellcolor{skyblue}\textbf{50.38}
+      & \cellcolor{skyblue}27.90
+      & \cellcolor{skyblue}\textbf{34.60}
+      & \cellcolor{skyblue}\textbf{47.90} \\
+
+    \bottomrule
+    
+\end{tabular}}
+\end{table}
+
+% ---- lara source 05_evaluation.tex, block 09 (table*) ----
+\begin{table}[!htb]
+\centering
+\caption[未见剪枝率上的泛化结果]{
+Zero-Shot performance comparison of LaRA and baseline on Llama1-7B and Vicuna-7B with different \underline{pruning settings that are not included in the dataset}. \textbf{Boldface} indicates the best performance for each benchmark/average metric. Underline means the second order performance. 
+}
+\label{lara:tab:unseen_pruning}
+\resizebox{0.95\textwidth}{!}{\begin{tabular}{@{}c|l|lc|cccccccc@{}}
+    \toprule
+    & Pruning Rate & Methods & \# params & BoolQ & PIQA & HellaSwag & WinoG. & ARC-e & ARC-c & OBQA & Avg. \\
+    
+    \midrule
+    & \multirow{6}{*}{Rate = 35\%} 
+    & w/o Tuning     & -       & 53.94 & 70.62 & 55.49 & 54.70 & 48.48 & 31.06 & 37.40 & 50.24 \\
+    &                 & LoRA$_{r=8}$ & 15.65M & \underline{63.64} & 73.18 & \textbf{60.87} & \textbf{61.09} & \textbf{57.58} & 32.59 & \textbf{39.40} & \underline{55.48} \\
+    &                 & AdaLoRA      & 23.48M & 58.53 & 73.29 & 58.49 & 54.93 & 53.79 & 32.51 & 38.60 & 52.88 \\
+    &                 & LoRA-GA      & 15.65M & 63.15 & 71.98 & 56.34 & 55.56 & 56.23 & 31.48 & 38.20 & 53.28 \\
+    &                 & LoRA-Pro     & 15.65M & 61.28 & \textbf{74.10} & \underline{60.33} & 56.99 & 56.40 & 32.42 & 38.40 & 54.27 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}14.62M
+      & \cellcolor{skyblue}\textbf{63.69}
+      & \cellcolor{skyblue}\underline{73.78}
+      & \cellcolor{skyblue}\textbf{60.87}
+      & \cellcolor{skyblue}\underline{60.90}
+      & \cellcolor{skyblue}\underline{57.41}
+      & \cellcolor{skyblue}\textbf{32.76}
+      & \cellcolor{skyblue}\underline{38.80}
+      & \cellcolor{skyblue}\textbf{55.49 } \\
+
+    \cmidrule[0.03em]{2-12}
+    & \multirow{6}{*}{Rate = 40\%} 
+    & w/o Tuning     & -       & 55.02 & 68.61 & 49.41 & 54.06 & 44.87 & 28.75 & 36.20 & 48.13 \\
+    &                 & LoRA$_{r=8}$ & 15.01M & 59.91 & \underline{72.14} & \textbf{56.69} & 59.67 & \textbf{53.20} & \textbf{32.08} & 37.60 & \underline{53.04} \\
+    &                 & AdaLoRA      & 22.52M & 58.81 & 70.89 & 53.19 & 54.06 & 48.02 & 31.31 & \textbf{38.00} & 50.61 \\
+    &                 & LoRA-GA      & 15.01M & \textbf{63.00} & 70.51 & 51.64 & 55.88 & 51.22 & 30.46 & 35.60 & 51.19 \\
+    &                 & LoRA-Pro     & 15.01M & 55.08 & 68.55 & 49.49 & 53.91 & 44.82 & 28.67 & 36.40 & 48.13 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}11.00M
+      & \cellcolor{skyblue}\underline{60.89}
+      & \cellcolor{skyblue}\textbf{72.31}
+      & \cellcolor{skyblue}\underline{56.47}
+      & \cellcolor{skyblue}\textbf{59.91}
+      & \cellcolor{skyblue}\underline{52.82}
+      & \cellcolor{skyblue}\underline{31.91}
+      & \cellcolor{skyblue}37.80
+      & \cellcolor{skyblue}\textbf{53.16} \\
+
+    \midrule
+    &\multirow{6}{*}{Rate = 35\%} 
+    & w/o Tuning     & -       & 54.59 & 71.00 & 52.20 & 54.14 & 55.05 & 32.42 & 36.20 & 50.80 \\
+    &                & LoRA$_{r=8}$ & 15.65M & \underline{54.92} & \textbf{74.59} & \underline{58.85} & \underline{57.22} & \underline{58.50} & 33.11 & 38.40 & \underline{53.66} \\
+    &                & AdaLoRA      & 22.48M & 53.18 & 72.91 & 55.97 & 55.56 & 57.53 & \underline{33.11} & 38.20 & 52.35 \\
+    &                & LoRA-GA      & 15.65M & 44.77 & 69.31 & 52.71 & 52.57 & 53.49 & 30.20 & 31.40 & 47.78 \\
+    &                & LoRA-Pro     & 15.65M & 48.17 & \textbf{74.59} & 58.62 & 54.06 & \textbf{58.96} & 33.19 & \underline{38.60} & 52.31 \\
+    &                & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}11.87M
+      & \cellcolor{skyblue}\textbf{57.86}
+      & \cellcolor{skyblue}\underline{74.10}
+      & \cellcolor{skyblue}\textbf{58.93}
+      & \cellcolor{skyblue}\textbf{58.25}
+      & \cellcolor{skyblue}56.23
+      & \cellcolor{skyblue}\textbf{32.51}
+      & \cellcolor{skyblue}\textbf{39.00}
+      & \cellcolor{skyblue}\textbf{53.84} \\
+
+    \cmidrule[0.03em]{2-12}
+    &\multirow{6}{*}{Rate = 40\%} 
+    & w/o Tuning     & -       & 58.62 & 68.28 & 47.21 & 53.04 & 50.72 & 30.89 & 36.00 & 49.25 \\
+    &                & LoRA$_{r=8}$ & 15.01M & \underline{59.30} & \textbf{72.91} & \underline{55.36} & \textbf{56.91} & 55.47 & \underline{31.66} & \underline{37.00} & \underline{52.66} \\
+    &                & AdaLoRA      & 22.52M & 55.08 & 70.89 & 51.95 & 54.14 & \underline{56.23} & 31.57 & 36.40 & 50.89 \\
+    &                & LoRA-GA      & 15.01M & 55.84 & 67.74 & 46.47 & 49.96 & 43.98 & 28.67 & 28.60 & 45.89 \\
+    &                & LoRA-Pro     & 15.01M & 52.60 & 71.93 & 54.91 & \underline{56.35} & \textbf{56.99} & 31.48 & 37.60 & 51.69 \\
+    &                & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}11.11M
+      & \cellcolor{skyblue}\textbf{61.22}
+      & \cellcolor{skyblue}\underline{72.42}
+      & \cellcolor{skyblue}\textbf{55.62}
+      & \cellcolor{skyblue}56.04
+      & \cellcolor{skyblue}55.09
+      & \cellcolor{skyblue}\textbf{31.91}
+      & \cellcolor{skyblue}36.40
+      & \cellcolor{skyblue}\textbf{52.70} \\
+    \bottomrule
+\end{tabular}}
+\end{table}
+
+% ---- lara source 05_evaluation.tex, block 10 (table*) ----
+\begin{table}[!t]
+\centering
+\caption[未见模型上的泛化结果]{
+Zero-Shot performance comparison of LaRA and baseline on \underline{models that are unseen in the dataset} with different pruning settings. \textbf{Boldface} indicates the best performance for each benchmark/average metric. Underline means the second order performance. 
+}
+\label{lara:tab:unseen_model}
+\resizebox{0.95\textwidth}{!}{\begin{tabular}{@{}c|l|lc|cccccccc@{}}
+    \toprule
+    & Pruning Rate & Methods & \# params & BoolQ & PIQA & HellaSwag & WinoG. & ARC-e & ARC-c & OBQA & Avg. \\
+    
+    \midrule
+    \multirow{13}{*}{\rotatebox{90}{BaiChuan-7B}} 
+    & {\parbox{1.8cm}{Rate = 0\%}} & N/A & - & 68.23 & 76.17 & 50.79 & 62.90 & 69.11 & 36.35 & 28.00 & 55.93 \\
+    
+    \cmidrule[0.03em]{2-12}
+    & \multirow{6}{*}{Rate = 20\%} 
+    & w/o Tuning     & -       & 58.38 & 72.63 & 61.77 & 57.62 & 62.25 & 34.81 & 39.20 & 55.24 \\
+    &                 & LoRA$_{r=8}$ & 11.77M & \underline{62.91} & \textbf{74.92} & \textbf{62.77} & \underline{58.88} & \textbf{64.77} & 34.98 & \textbf{40.20} & \underline{57.06} \\
+    &                 & AdaLoRA      & 17.65M & 59.76 & 73.56 & 61.89 & 57.46 & 63.68 & 35.24 & 39.40 & 55.85 \\
+    &                 & LoRA-GA      & 11.77M & 62.42 & 74.05 & \underline{62.57} & 58.09 & 64.14 & \textbf{35.75} & 39.20 & 56.60 \\
+    &                 & LoRA-Pro     & 11.77M & 58.53 & 73.29 & 61.79 & 57.14 & 62.25 & 34.73 & 39.20 & 55.28 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}8.32M
+      & \cellcolor{skyblue}\textbf{62.96}
+      & \cellcolor{skyblue}\underline{74.81}
+      & \cellcolor{skyblue}\textbf{62.77}
+      & \cellcolor{skyblue}\textbf{59.27}
+      & \cellcolor{skyblue}\underline{64.44}
+      & \cellcolor{skyblue}\underline{35.58}
+      & \cellcolor{skyblue}\underline{40.00}
+      & \cellcolor{skyblue}\textbf{57.12} \\
+
+    \cmidrule[0.03em]{2-12}
+    & \multirow{6}{*}{Rate = 50\%} 
+    & w/o Tuning     & -       & 54.71 & 55.77 & 29.89 & 49.49 & 31.36 & 24.91 & \textbf{34.40} & 40.08 \\
+    &                 & LoRA$_{r=8}$ & 8.80M  & \textbf{61.96} & \underline{64.85} & \textbf{40.05} & \underline{51.07} & \underline{46.55} & \underline{27.56} & \underline{34.20} & \underline{46.61} \\
+    &                 & AdaLoRA      & 13.20M & 61.07 & 60.99 & 33.97 & 49.49 & 37.29 & 26.02 & 32.00 & 42.98 \\
+    &                 & LoRA-GA      & 8.80M  & \underline{61.83} & 64.74 & 39.14 & 50.51 & \textbf{47.10} & 25.94 & \underline{34.20} & 46.21 \\
+    &                 & LoRA-Pro     & 8.80M  & 54.68 & 53.21 & 29.98 & 49.17 & 31.78 & 24.40 & 33.40 & 39.52 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}7.36M
+      & \cellcolor{skyblue}61.80
+      & \cellcolor{skyblue}\textbf{65.56}
+      & \cellcolor{skyblue}\underline{39.89}
+      & \cellcolor{skyblue}\textbf{51.38}
+      & \cellcolor{skyblue}46.38
+      & \cellcolor{skyblue}\textbf{27.65}
+      & \cellcolor{skyblue}33.80
+      & \cellcolor{skyblue}\textbf{46.64} \\
+
+
+    \midrule
+    \multirow{13}{*}{\rotatebox{90}{Llama 3-8B}} 
+    & {\parbox{1.8cm}{Rate = 0\%}} & N/A & - & 81.41  & 79.71  & 79.17  & 72.61  & 80.13  & 53.33  & 45.00  & 70.19  \\
+
+    \cmidrule[0.03em]{2-12}
+    &\multirow{6}{*}{Rate = 20\%} 
+    & w/o Tuning     & -       & 53.61 & 74.27 & 61.50 & 59.59 & 64.27 & 36.69 & 38.60 & 55.50 \\
+    &                 & LoRA$_{r=8}$ & 18.20M & \textbf{69.20} & 77.80 & \underline{71.40} & \textbf{63.38} & \underline{72.90} & \textbf{42.49} & 41.20 & \underline{62.62} \\
+    &                 & AdaLoRA      & 27.31M & 56.61 & 76.55 & 67.10 & 61.40 & 67.38 & 38.91 & 40.80 & 58.39 \\
+    &                 & LoRA-GA      & 18.20M & 68.20 & 75.90 & 63.91 & 62.75 & 67.51 & 36.86 & 40.40 & 59.36 \\
+    &                 & LoRA-Pro     & 18.20M & 66.18 & \underline{78.29} & 70.41 & 62.43 & 69.78 & 41.04 & \underline{41.60} & 61.39 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}15.60M
+      & \cellcolor{skyblue}\underline{69.17}
+      & \cellcolor{skyblue}\textbf{78.89}
+      & \cellcolor{skyblue}\textbf{71.44}
+      & \cellcolor{skyblue}\underline{63.30}
+      & \cellcolor{skyblue}\textbf{73.23}
+      & \cellcolor{skyblue}\underline{42.24}
+      & \cellcolor{skyblue}\textbf{42.00}
+      & \cellcolor{skyblue}\textbf{62.90} \\
+
+
+    \cmidrule[0.03em]{2-12}
+    &\multirow{6}{*}{Rate = 50\%} 
+    & w/o Tuning     & -       & 41.35 & 61.81 & 33.96 & 51.30 & 38.68 & 24.40 & 28.00 & 39.93 \\
+    &                 & LoRA$_{r=8}$ & 13.96M & 53.43 & \underline{68.06} & \underline{45.08} & \underline{54.30} & \textbf{52.27} & \underline{26.19} & \underline{31.60} & \underline{47.28} \\
+    &                 & AdaLoRA      & 20.94M & \underline{60.06} & 65.56 & 38.30 & 52.57 & 44.28 & 23.81 & 30.80 & 45.05 \\
+    &                 & LoRA-GA      & 13.96M & \textbf{61.56} & 62.62 & 37.36 & 51.54 & 44.02 & 22.87 & \textbf{32.00} & 44.57 \\
+    &                 & LoRA-Pro     & 13.96M & 55.60 & 63.49 & 36.99 & 50.36 & 42.00 & 24.06 & 30.20 & 43.24 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}11.07M
+      & \cellcolor{skyblue}53.68
+      & \cellcolor{skyblue}\textbf{68.77}
+      & \cellcolor{skyblue}\textbf{45.29}
+      & \cellcolor{skyblue}\textbf{54.36}
+      & \cellcolor{skyblue}\underline{51.60}
+      & \cellcolor{skyblue}\textbf{26.62}
+      & \cellcolor{skyblue}31.20
+      & \cellcolor{skyblue}\textbf{47.36} \\
+
+    \midrule
+    \multirow{13}{*}{\rotatebox{90}{Llama 1-13B}} 
+    & {\parbox{1.8cm}{Rate = 0\%}} & N/A & - & 68.50  & 78.89  & 76.20  & 69.93  & 74.58  & 44.62  & 42.20  & 64.99  \\
+
+    \cmidrule[0.03em]{2-12}
+    &\multirow{6}{*}{Rate = 20\%} 
+    & w/o Tuning     & -       & 64.46 & 77.86 & 73.38 & 68.11 & 69.36 & 40.70 & 41.00 & 62.13 \\
+    &                 & LoRA$_{r=8}$ & 27.39M & 66.48 & \textbf{78.78} & 74.96 & \underline{69.38} & \textbf{71.46} & \underline{42.41} & \underline{43.00} & \underline{63.78} \\
+    &                 & AdaLoRA      & 41.09M & 66.48 & 77.91 & 74.47 & 68.59 & 71.21 & 41.89 & 41.80 & 63.19 \\
+    &                 & LoRA-GA      & 27.39M & 65.20 & 77.80 & 72.23 & 68.27 & 70.41 & 41.89 & \textbf{44.60} & 62.92 \\
+    &                 & LoRA-Pro     & 27.39M & \textbf{67.43} & 78.40 & \underline{75.06} & 68.90 & \underline{71.42} & \textbf{42.49} & 42.40 & 63.73 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}21.21M
+      & \cellcolor{skyblue}\underline{67.06}
+      & \cellcolor{skyblue}\underline{78.67}
+      & \cellcolor{skyblue}\textbf{75.07}
+      & \cellcolor{skyblue}\textbf{69.69}
+      & \cellcolor{skyblue}71.34
+      & \cellcolor{skyblue}42.06
+      & \cellcolor{skyblue}42.60
+      & \cellcolor{skyblue}\textbf{63.79} \\
+
+
+    \cmidrule[0.03em]{2-12}
+    &\multirow{6}{*}{Rate = 50\%} 
+    & w/o Tuning     & -       & 60.95 & 67.85 & 47.73 & 54.06 & 42.42 & 32.08 & 35.60 & 48.67 \\
+    &                 & LoRA$_{r=8}$ & 21.46M & \textbf{62.17} & \underline{72.85} & \textbf{58.21} & 53.75 & \underline{56.02} & \underline{32.76} & \underline{40.00} & \underline{53.68} \\
+    &                 & AdaLoRA      & 32.19M & 61.87 & 71.06 & 53.03 & \textbf{54.78} & 50.38 & 31.74 & 36.60 & 51.35 \\
+    &                 & LoRA-GA      & 21.46M & \underline{62.14} & 71.00 & 52.46 & 53.75 & 50.42 & 30.55 & 35.60 & 50.85 \\
+    &                 & LoRA-Pro     & 21.46M & \underline{62.14} & 72.25 & 57.16 & \underline{54.46} & 54.17 & 32.85 & \textbf{40.60} & 53.38 \\
+    &                 & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}17.76M
+      & \cellcolor{skyblue}\textbf{62.17}
+      & \cellcolor{skyblue}\textbf{73.39}
+      & \cellcolor{skyblue}\underline{58.02}
+      & \cellcolor{skyblue}54.22
+      & \cellcolor{skyblue}\textbf{56.82}
+      & \cellcolor{skyblue}\textbf{33.11}
+      & \cellcolor{skyblue}39.40
+      & \cellcolor{skyblue}\textbf{53.88} \\
+    
+    \bottomrule
+    
+\end{tabular}}
+\end{table}
+
+% ---- lara source 05_evaluation.tex, block 11 (table) ----
+\begin{table}[!htb]
+\centering
+\caption[LaRA主要消融实验]{
+Ablation study on the penalty factor of the reward function. Best reward, performance, and penalty for different $\lambda$ values on Lama7B and vicuna7B under the pruning settings of 20\%, 25\%, 30\%, and 50\%. 
+}
+\label{lara:tab:ablation}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}c|ccc|ccc|ccc|ccc@{}}
+\toprule
+\multirow{2}{*}{$\lambda$}
+  & \multicolumn{3}{c|}{\textbf{Llama7B-0.20}}
+  & \multicolumn{3}{c|}{\textbf{Vicuna7B-0.20}}
+  & \multicolumn{3}{c|}{\textbf{Llama7B-0.50}}
+  & \multicolumn{3}{c}{\textbf{Vicuna7B-0.50}} \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-7} \cmidrule(lr){8-10} \cmidrule(lr){11-13}
+  & Reward$\uparrow$ & Perf.$\uparrow$ & Pen.$\downarrow$
+  & Reward$\uparrow$ & Perf.$\uparrow$ & Pen.$\downarrow$
+  & Reward$\uparrow$ & Perf.$\uparrow$ & Pen.$\downarrow$
+  & Reward$\uparrow$ & Perf.$\uparrow$ & Pen.$\downarrow$ \\
+\midrule
+1.0 & \textbf{61.45} & 61.82 & 0.3691  & \textbf{56.73} & 57.37 & 0.6381  & 49.20 & 50.00 & 0.7909  & \textbf{51.68} & 52.59 & 0.9055 \\
+1.2 & 61.17 & 61.22 & 0.0524  & 56.60 & 57.31 & 0.7077  & \textbf{49.60} & 50.71 & 1.1081  & 51.17 & 52.26 & 1.0866 \\
+1.4 & 60.51 & 60.74 & 0.2300  & 56.45 & 57.27 & 0.8257  & 49.46 & 50.70 & 1.2422  & 51.03 & 52.24 & 1.2162 \\
+1.6 & 60.26 & 60.39 & 0.1368  & 56.44 & 56.87 & 0.4351  & 49.19 & 50.58 & 1.3900  & 51.12 & 52.59 & 1.4775 \\
+1.8 & 60.26 & 60.81 & 0.5497  & 56.55 & 57.70 & 1.1486  & 48.80 & 50.33 & 1.5297  & 50.91 & 52.54 & 1.6299 \\
+2.0 & 60.07 & 60.07 & 0.0000  & 56.27 & 56.95 & 0.9755  & 48.51 & 50.28 & 1.7746  & 50.36 & 52.06 & 1.6997 \\
+
+\midrule
+\multirow{2}{*}{$\lambda$}
+  & \multicolumn{3}{c|}{\textbf{Llama7B-0.25}}
+  & \multicolumn{3}{c|}{\textbf{Vicuna7B-0.25}}
+  & \multicolumn{3}{c|}{\textbf{Llama7B-0.30}}
+  & \multicolumn{3}{c}{\textbf{Vicuna7B-0.30}} \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-7} \cmidrule(lr){8-10} \cmidrule(lr){11-13}
+  & Reward$\uparrow$ & Perf.$\uparrow$ & Pen.$\downarrow$
+  & Reward$\uparrow$ & Perf.$\uparrow$ & Pen.$\downarrow$
+  & Reward$\uparrow$ & Perf.$\uparrow$ & Pen.$\downarrow$
+  & Reward$\uparrow$ & Perf.$\uparrow$ & Pen.$\downarrow$ \\
+\midrule
+1.0 & 52.52 & 53.44 & 0.9234 & \textbf{54.96} & 55.57 & 0.6142 & 50.93 & 51.82 & 0.8873 & \textbf{52.21} & 52.78 & 0.5647 \\
+1.2 & 52.05 & 52.78 & 0.7371 & 54.50 & 55.23 & 0.7371 & 50.99 & 52.12 & 1.1292 & 51.87 & 52.55 & 0.6776 \\
+1.4 & \textbf{52.59} & 53.83 & 1.2422 & 54.42 & 55.28 & 0.8599 & \textbf{51.86} & 52.94 & 1.4566 & 51.46 & 52.29 & 0.8257 \\
+1.6 & 52.10 & 53.55 & 1.4488 & 54.39 & 55.29 & 0.9035 & 50.19 & 51.64 & 1.4488 & 51.56 & 52.34 & 0.7768 \\
+1.8 & 51.82 & 53.41 & 1.5971 & 54.06 & 55.16 & 1.1056 & 50.47 & 52.19 & 1.7249 & 51.19 & 52.25 & 1.0616 \\
+2.0 & 51.30 & 51.71 & 0.4030 & 53.91 & 55.14 & 1.2284 & 50.38 & 52.33 & 1.9508 & 51.29 & 51.61 & 0.3286 \\
+\bottomrule
+\end{tabular}}%
+\end{table}
+
+% ---- lara source 05_evaluation.tex, block 12 (figure*) ----
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/lara/heatmap.pdf}
+    \caption[逐层rank分配热图]{The optimal rank configurations of Llama-7B and Vicuna-7B under different pruning configurations. Here the x-axis is the index of the layer, the y-axis represents models under different pruning settings, and the cell indicates the allocated rank values.}
+    \label{lara:fig:heatmap}
+\end{figure}
+
+% ---- lara source 05_evaluation.tex, block 13 (table) ----
+\begin{table}[!htb]
+\centering
+\caption[LaRA训练与搜索效率分析]{Time cost for providing the optimal rank configuration across different models and settings, including the profiling time of layer information and the sampling time to sample rank configurations. And the time cost for training the Scoring Model and Rank Allocator.}
+\label{lara:tab:efficiency_analysis}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{c|cc|c|cc}
+    \toprule
+    Model \& Setting & Profiling Time (s) & Sampling Time (s) & Model \& Setting & Profiling Time (s) & Sampling Time (s) \\
+    \midrule
+    Llama7B-0.20 & 770.1427 & 30.9167 & Vicuna7B-0.20 & 966.8963 & 30.9895 \\
+    Llama7B-0.25 & 902.8657 & 31.0064 & Vicuna7B-0.25 & 912.1062 & 31.3726 \\
+    Llama7B-0.30 & 852.0596 & 30.9955 & Vicuna7B-0.30 & 838.8200 & 30.9096 \\
+    Llama7B-0.35 & 818.8354 & 30.7744 & Vicuna7B-0.35 & 791.7797 & 30.8748 \\
+    Llama7B-0.40 & 765.8740 & 30.8878 & Vicuna7B-0.40 & 770.8458 & 30.8717 \\
+    Llama7B-0.50 & 619.0081 & 30.9558 & Vicuna7B-0.50 & 619.6731 & 30.7274 \\
+    \midrule
+    
+    Model \& Setting & Profiling Time (s) & Sampling Time (s) & Model & Training Time (s) &  \\
+    \midrule
+    Llama8B-0.20 & 980.2147 & 30.8662 & Scoring Model & 1076.55 &  \\
+    Llama8B-0.50 & 651.6283 & 31.0947 & Rank Allocator & 1213.78 &  \\
+    Llama13B-0.20 & 2010.5518 & 31.7468 & &  &  \\
+    Llama13B-0.50 & 1301.6104 & 31.6259 & &  &  \\
+    BaiChuan7B-0.20 & 1268.0354 & 30.8109 & &  &  \\
+    BaiChuan7B-0.50 & 583.5289 & 30.6912 & &  &  \\
+    
+    \bottomrule
+\end{tabular}}
+\end{table}
+
+% ---- lara source 05_evaluation.tex, block 14 (figure) ----
+\begin{figure}[!b]
+\centering
+\begin{subfigure}[b]{0.33\textwidth}
+    \includegraphics[width=\textwidth]{body/graduate/figures/lara/ablation_performance.pdf}
+    \caption[Scoring Model损失权重消融]{The test loss across four different weight settings of the weighted loss function for training the Scoring Model.}
+    \label{lara:fig:ablation_performance}
+\end{subfigure}
+\hspace{10pt}
+\begin{subfigure}[b]{0.60\textwidth}
+    \includegraphics[width=\textwidth]{body/graduate/figures/lara/ablation_augment.pdf}
+    \caption[数据增强规模消融]{Training and testing loss with and without data augmentation\texttt{LaRA\_no\_aug} vs \texttt{LaRA\_aug}).}
+    \vspace{15pt}
+    \label{lara:fig:ablation_augment}
+\end{subfigure}
+\end{figure}
+
+% ---- lara source 05_evaluation.tex, block 15 (table) ----
+\begin{table}[!htb]
+\centering
+\caption[层特征贡献消融]{Layer feature analysis. Best loss of training Scoring Model and Rank Allocator across different feature selection settings, including individual feature selection and pairwise feature selection. The lower loss value means better performance. \textbf{Boldface} indicates the best feature selection method, and \underline{underline} refers to the best performance under individual/pairwise feature selection.}
+\label{lara:tab:ablation_features}
+\resizebox{\linewidth}{!}{
+\begin{tabular}{c|ccc|ccc|c}
+    \toprule
+    Model & $f_{info}$ & $f_{pos}$ & $f_{prune}$ & $f_{info}+f_{pos}$ & $f_{info}+f_{prune}$ & $f_{pos}+f_{prune}$ & $f_{info}+f_{pos}+f_{prune}$ \\
+    \midrule
+    Scoring Model   & \underline{1.2785} & 1.9805 & 1.2814 & \underline{1.0452} & 1.5783 & 1.2869 & \textbf{0.8577} \\
+    Rank Allocator  & 0.1575 & \underline{0.1340} & 0.1837 & 0.1477 & \underline{0.1331} & 0.1393 & \textbf{0.1322} \\
+    \bottomrule
+\end{tabular}}
+\end{table}
+

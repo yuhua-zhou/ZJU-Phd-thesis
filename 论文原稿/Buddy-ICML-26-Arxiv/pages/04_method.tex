@@ -1,0 +1,113 @@
+%% --------------------------------- Method ---------------------------------
+\section{Method}\label{sec:method}
+
+\begin{figure*}
+\centering
+\includegraphics[width=\linewidth]{figures/overview.pdf}
+\caption{
+Overview of the \textsc{Buddy} framework. The framework consists of three key components: \textbf{(1) Decision Module} that adaptively selects layers based on context and budget constraints, \textbf{(2) KV-aware Planner} that reuses first-layer KV cache and updates global context during decoding, and \textbf{(3) Budget Predictor} that automatically provides estimated budgets when not explicitly provided.
+}
+\label{fig:overview}
+\end{figure*}
+
+
+%% --------------------------------- Framework Overview ---------------------------------
+\subsection{Framework Overview}
+The framework overview of \textsc{Buddy} is summarized in \Cref{fig:overview}. Given a prompt $x$ and an optional compute budget $b$, \textsc{Buddy} selects a subset of Transformer blocks to execute. (1) It extracts a KV-aware \emph{global context signal} from the first layer (\Cref{sec:kv_aware}) and feeds it to a lightweight Decision Module (\Cref{sec:decision_module}) that outputs a score $s_\ell$ for each candidate middle block. (2) It deterministically executes the top-$k$ middle blocks, where $k$ is derived from $b$, yielding a binary mask $M\in\{0,1\}^{L_{\mathrm{mid}}}$ for inference. During autoregressive decoding, the global context is refreshed with the newest token, enabling decode-time re-routing. (3) When no budget is specified, a Budget Predictor (\Cref{sec:budget_predictor}) infers a discrete compute level $\hat{b}$ from the same context to balance quality and efficiency.
+
+
+%%%%%%%%% results on Llama8B
+\begin{table*}[ht]
+\centering
+\caption{
+Performance comparison on Llama3-8B across eight Commonsense reasoning benchmarks for different pruning methods at various sparsity levels (12.5\%-50\%). \textbf{Boldface} indicates the best performance, and the \underline{Underline} means the second-order performance. \textsc{Buddy} achieves the best or competitive average performance across pruning ratios while using a single multi-budget model.
+}
+\label{tab:result_llama8b}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{l|c|c|ccccccccc}
+\toprule
+Method & Pruning & RM Blocks & OBQA & PIQA & BoolQ & SIQA & Hellaswag & ARC-E & ARC-C & Winogrande & Avg. \\
+\midrule
+Dense w/o & - & 0(0.0\%) & 44.80 & 80.85 & 80.98 & 46.98 & 79.17 & 80.09 & 53.24 & 73.40 & 67.44 \\
+\midrule
+Shortened Llama & static  & 4(12.5\%) & 43.40 & 79.27 & 73.06 & 47.34 & 75.32 & 76.85 & 48.04 & 66.77 & 63.76 \\
+ShortGPT        & static  & 4(12.5\%) & \underline{44.20} & \underline{79.76} & \underline{79.48} & 48.16 & \textbf{76.99} & \textbf{79.88} & \underline{51.02} & \underline{73.72} & \underline{66.65} \\
+SLEB            & static  & 4(12.5\%) & \underline{44.20} & \textbf{80.47} & 75.14 & \textbf{49.28} & \underline{76.69} & \textbf{79.88} & 50.77 & 72.22 & 66.08 \\
+PuDDing         & dynamic & 4(12.5\%) & 38.80 & 76.82 & 68.53 & 44.83 & 72.93 & 74.12 & 44.45 & 71.98 & 61.56 \\
+FiRST           & dynamic & 4(12.5\%) & 31.60 & 52.88 & 63.58 & 37.26 & 42.01 & 42.34 & 30.80 & 52.57 & 44.13 \\
+\rowcolor{gray!12}\textsc{Buddy}           & dynamic & 4(12.5\%) & \textbf{44.80} & 79.71 & \textbf{83.24} & \underline{48.41} & 76.25 & \underline{78.96} & \textbf{53.33} & \textbf{74.51} & \textbf{67.40} \\
+\midrule
+Shortened Llama & static  & 8(25\%) & \underline{39.20} & \textbf{77.64} & 58.29 & 44.88 & \textbf{69.26} & \textbf{72.01} & 41.47 & 58.33 & 57.63 \\
+ShortGPT        & static  & 8(25\%) & 39.00 & 73.67 & 64.25 & \underline{44.93} & \underline{69.23} & 70.96 & \textbf{47.44} & \textbf{71.74} & \underline{60.15} \\
+SLEB            & static  & 8(25\%) & \textbf{39.40} & \textbf{77.64} & 55.32 & 44.58 & 69.17 & \underline{71.68} & 41.81 & 58.56 & 57.27 \\
+PuDDing         & dynamic & 8(25\%) & 31.40 & 71.06 & 62.54 & 41.04 & 57.65 & 62.04 & 34.22 & 59.59 & 52.44 \\
+FiRST           & dynamic & 8(25\%) & 33.00 & 55.33 & \underline{64.56} & 38.02 & 46.50 & 45.08 & 31.57 & 53.83 & 45.99 \\
+\rowcolor{gray!12}\textsc{Buddy}           & dynamic & 8(25\%) & 39.00 & \underline{74.05} & \textbf{75.26} & \textbf{47.19} & 67.29 & 70.75 & \underline{45.99} & \underline{70.40} & \textbf{61.24} \\
+\midrule
+Shortened Llama & static  & 12(37.5\%) & \underline{35.00} & \textbf{72.69} & 61.80 & \underline{42.68} & \textbf{59.37} & \underline{63.76} & 33.45 & 57.54 & 53.29 \\
+ShortGPT        & static  & 12(37.5\%) & 31.60 & 68.93 & \textbf{70.24} & \textbf{43.04} & \underline{58.97} & 56.14 & \textbf{38.40} & \textbf{67.56} & \underline{54.36} \\
+SLEB            & static  & 12(37.5\%) & \textbf{35.80} & \underline{72.25} & 60.52 & 42.43 & 58.78 & \textbf{65.07} & 35.92 & 56.04 & 53.35 \\
+PuDDing         & dynamic & 12(37.5\%) & 27.00 & 64.64 & 61.93 & 38.38 & 43.13 & 47.31 & 30.46 & 57.85 & 46.34 \\
+FiRST           & dynamic & 12(37.5\%) & 33.60 & 55.71 & 64.46 & 37.87 & 45.00 & 43.60 & 31.66 & 52.64 & 45.57 \\
+\rowcolor{gray!12}\textsc{Buddy}           & dynamic & 12(37.5\%) & 34.20 & 69.97 & \underline{68.96} & 42.32 & 58.76 & 63.05 & \underline{37.03} & \underline{60.93} & \textbf{54.40} \\
+\midrule
+Shortened Llama & static  & 16(50\%) & 28.20 & 66.00 & 55.29 & 38.95 & 43.89 & \underline{54.76} & 28.33 & 53.28 & 46.08 \\
+ShortGPT        & static  & 16(50\%) & 28.40 & 65.29 & \textbf{65.20} & \underline{40.99} & \textbf{48.16} & 46.51 & 29.01 & \textbf{60.69} & \underline{48.03} \\
+SLEB            & static  & 16(50\%) & \underline{30.20} & \textbf{68.50} & 53.00 & \textbf{41.86} & 45.04 & \textbf{56.06} & 27.47 & 52.57 & 46.84 \\
+PuDDing         & dynamic & 16(50\%) & 23.40 & 58.60 & 52.97 & 36.08 & 31.92 & 34.76 & 23.72 & 48.86 & 38.79 \\
+FiRST           & dynamic & 16(50\%) & \textbf{32.40} & 54.13 & \underline{62.60} & 37.77 & 42.80 & 42.17 & \textbf{30.20} & 52.80 & 44.36 \\
+\rowcolor{gray!12}\textsc{Buddy}           & dynamic & 16(50\%) & 30.00 & \underline{67.68} & 61.68 & 39.61 & \underline{47.79} & 53.83 & \underline{30.12} & \underline{54.14} & \textbf{48.11} \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+
+%% --------------------------------- Decision Module ---------------------------------
+\subsection{Decision Module}\label{sec:decision_module}
+\subsubsection{Formulation}\label{sec:decision_module_formulation}
+The Decision Module selects which Transformer blocks to execute for a given input and budget. For an LLM with $L$ layers $\mathcal{B}=\{B_1,\ldots,B_L\}$, each inference step corresponds to a binary mask over layers, yielding $2^L$ possible execution paths. Exhaustive search is intractable, so we adopt a \emph{ranking-and-selection} formulation: we estimate per-layer importance conditioned on the current context and execute the top-$k$ layers determined by the budget. 
+
+Following prior work \citep{jiang2024dllm}, we always execute the first and last blocks. Let $\mathcal{B}_{\mathrm{mid}}=\{B_2,\ldots,B_{L-1}\}$ denote the $L_{\mathrm{mid}}=L-2$ candidate middle layers. Given a context representation $H\in\mathbb{R}^{n\times D}$, a lightweight scorer $F(\cdot)$ produces scores $s\in\mathbb{R}^{L_{\mathrm{mid}}}$. We optionally fuse $s$ with a normalized offline prior $\tilde p$ (\Cref{sec:decision_module_Prior}) and obtain routing probabilities via $\mathrm{Softmax}$. We define the budget $b \in (0,1]$ as the target fraction of executed layers. The $b$ is converted to an integer $k=\mathrm{round}(b\cdot L)-2$, and we execute the $k$ highest-scoring middle layers. This produces a deterministic mask $M\in\{0,1\}^{L_{\mathrm{mid}}}$ that gates the residual updates of the middle blocks. The computation is formulated as: 
+
+\vspace{-10pt}
+\begin{equation}
+\label{eq:formulation}
+\resizebox{0.9\linewidth}{!}{$
+\begin{gathered}
+    s' = s + \omega\,\tilde p, \qquad \tilde p = \frac{p - \mu(p)}{\sigma(p) + \varepsilon} \\[6pt]
+    \mathcal{P}(s', b) = \mathrm{Top}\text{-}K\big(\mathrm{Softmax}(s'),\,k = \mathrm{round}(b \cdot L) - 2\big)
+\end{gathered}
+$}
+\end{equation}
+where a small $\omega$ balances model-predicted scores and the prior. The middle layers then perform a single forward pass with dynamic depth. Layer selection during inference can be viewed as a binary decision per layer (execute vs.\ skip): blocks with $m_\ell=1$ are executed; blocks with $m_\ell=0$ are skipped via identity routing while preserving residual alignment. 
+
+\subsubsection{Prior Normalization and Fusion}\label{sec:decision_module_Prior}
+We compute offline layer priors on a small validation set (e.g., WikiText2 and PTB), following prior work on depth pruning \citep{kim2024shortened}. We consider three types of indicators to initialize the prior (e.g., $\Delta\text{PPL}$ when skipping layer $\ell$, Taylor/Fisher scores, and cosine-based dissimilarity). Specifically, we use one prior indicator at a time rather than jointly combining all three. Because different indicators have different scales and units, we normalize them so that all priors are comparable and lie in $(0,1)$. We first unify the direction so that ``larger means more important'' (for cosine, use $1-\cos$). Next, we apply heavy-tail compression on nonnegative metrics via $\log(1+x)$, then a robust $z$-score using the median and IQR:
+\begin{equation}
+ z_{\ell}=\frac{\widetilde{x}_{\ell}-\mathrm{median}_x}{\mathrm{IQR}_x+\varepsilon}.
+\end{equation}
+Finally, we map the robust scores to $(0,1)$ via rank normalization (empirical CDF) across layers, producing a unitless prior $\tilde{p}$. We fuse $\tilde{p}$ with the learned scores in \Cref{eq:formulation}. In our default setting, we compute priors on the WikiText-2 validation set for offline importance estimation; we report additional results with alternative estimation sets in the Appendix \ref{app:prior-normalization}. 
+
+
+\subsubsection{Implementation}
+The Decision Module is trained jointly with the base model under the standard SFT objective. We pool token representations, score candidate layers with a two-layer MLP, convert the normalized budget into an integer $k$, and apply hard Top-$k$ selection to obtain a binary execution mask over intermediate layers. The mask gates each layer's residual update (execute if $M_\ell=1$, skip otherwise). We adopt a straight-through estimator (STE) \citep{bengio2013estimating}: the forward pass uses the hard mask, while the backward pass uses a continuous relaxation so gradients from the language-modeling loss flow into the router. More details are provided in Appendix \ref{app:decison_module}.
+
+
+%% --------------------------------- KV-Aware Planner ---------------------------------
+\subsection{KV-Aware Planner}\label{sec:kv_aware}
+
+During autoregressive inference, an LLM generates one token at a time. If the Decision Module were to consume only the newly generated token at each decoding step, it would lack sufficient context and thus struggle to choose an effective execution path. To address this, we \emph{reuse the first layer's KV cache} to provide a lightweight global summary of the full prefix. Therefore, we concatenate the KV values of the newly generated tokens with those stored in the cache to obtain global contextual information. 
+% , as described in Equation \ref{equotion:kv_cache}. 
+We use $G_t \in \{K_t, V_t, K_t + V_t\}$ (discussed in the ablation study in \Cref{sec:ablation}) as the input to the Decision module, enabling dynamic prediction of the optimal reasoning path during the decoding stage.
+
+
+%% --------------------------------- Budget Predictor ---------------------------------
+\subsection{Budget Predictor}\label{sec:budget_predictor}
+When the user does not provide a budget $b$, we predict a discrete depth level from the input. Because routing is performed at the block level, we discretize budgets into an action space that specifies how many middle layers to execute:
+$A=\{1,2,\dots,L_{\mathrm{mid}}\}$, where $L_{\mathrm{mid}}$ is the number of candidate depth levels. The Budget Predictor takes the same KV-aware context $G_t$ (\Cref{sec:kv_aware}) and outputs a categorical policy $\pi_\theta(k\mid G_t)$ over $A$. We choose
+\begin{equation}
+\hat{k}=\arg\max_{k\in A}\pi_\theta(k\mid G_t),\qquad
+\hat{b}=\frac{\hat{k}+2}{L},
+\end{equation}
+where ``$+2$'' accounts for the always-executed first and last layers. We train the predictor with GRPO \citep{shao2024deepseekmath} using a reward that trades off predictive quality and compute; details are provided in Appendix \ref{app:grpo_training}.
+

@@ -1,0 +1,28 @@
+%% --------------------------------- Discussion ---------------------------------
+\section{Discussion}
+\subsection{Implications}
+\textcolor{blue}{
+The primary contribution of this work lies in establishing a data-driven intelligent learning framework that models the complex mapping between model configuration parameters and task performance through neural networks. In theory, LoRA rank allocation can be defined as a hyperparameter optimization problem that is naturally suitable for solving using NAS frameworks. The RL based gradient strategy algorithm is highly suitable for NAS (Section \ref{formulation}) to explore optimal hyperparameters. Meanwhile, based on feature engineering (Section \ref{feature_selection}) and combined with SVD technology Section (\ref{SVD_features}) to encode the model, it is feasible to use a learning based approach to predict the optimal rank configuration.
+}
+The experimental results demonstrate that LaRA is an effective technique for restoring the performance of pruned LLMs. Across a range of tasks and pruning rates, LaRA consistently achieves higher accuracy recovery compared to baseline methods. While the recovery gains vary depending on the task and pruning configuration, LaRA reliably outperforms other methods, establishing itself as an efficient fine-tuning approach for structurally pruned LLMs. Additionally, LaRA incurs minimal overhead when generating optimal rank configurations, requiring only a few seconds (Section \ref{efficiency_analysis}) prior to fine-tuning, whereas training-based methods require significantly more time and incur additional memory overhead during the fine-tuning process.
+
+\subsection{Generalizability}
+The Scoring Model is trained on historical fine-tuning records, making it an efficient, off-the-shelf solution. Training the Scoring Model takes only a few minutes (Section \ref{efficiency_analysis}), during which it learns the latent relationships between rank configurations and subsequent performance based on layer-specific features. This enables the model to quickly and accurately score various rank configurations. Similarly, the Rank Allocator can be trained within an hour and reliably predicts optimal rank configurations. Extended studies further demonstrate LaRA’s generalizability. When applying the pre-trained Rank Allocator to unseen pruning settings and pruned LLMs, the experimental results indicate that LaRA effectively adapts to new scenarios, consistently providing high-quality rank configurations and verifying its applicability across diverse configurations.
+\textcolor{blue}{
+In practice, once we have trained a Rank allocator, we can directly reuse it to meet the rank allocation of different models and models with different pruning settings.
+}
+
+
+
+%% --------------------------------- Conclusion ---------------------------------
+\section{Conclusion}
+This paper presents LaRA, an efficient framework designed to restore the performance of pruned LLMs while retaining their general-purpose capability for multi-task solving. In LaRA, we begin by profiling each layer of the pruned LLM to extract layer-specific features, including layer position, pruning setting, and layer information. Based on these features, a Rank Allocator, implemented as a Policy Network, determines the optimal rank configuration for each layer. To train the Rank Allocator, we formulate the rank allocation task as a neural architecture search (NAS) problem and employ reinforcement learning to update the network's parameters. Additionally, we propose a Scoring Model to expedite the NAS process by efficiently evaluating candidate rank configurations. Comprehensive evaluations on multiple open-source LLMs and benchmark tasks demonstrate that LaRA consistently surpasses baselines standard LoRA across various pruning configurations. Furthermore, we conduct extended studies on diverse pruning settings and pruned LLMs not included in our dataset, showcasing the generalizability of LaRA across different models and pruning scenarios.
+
+
+\noindent{\textbf{Limitation and Future work. }} 
+\textcolor{blue}{
+Our current action space is $\{2,4, \dots, 16 \} $, which is limited by the parameter capacity when some layers require more parameters to restore performance. However, according to our experimental results, the number of parameters required to achieve optimal performance will be lower than using standard LoRA. When a certain layer reaches the highest parameter allocation, we can compensate for the performance loss by assigning more parameters to other layers, while the total number of parameters is also lower. In addition, the current action space has poor scalability, and if the action space is modified, Rank Alloctor needs to be retrained. In future work, we will expand the action space to support more rank choices, and at the same time, we will also expand our dataset to include more parameter settings and rank setting data to better train our Scoring Model and Rank Allocate.
+}
+
+
+

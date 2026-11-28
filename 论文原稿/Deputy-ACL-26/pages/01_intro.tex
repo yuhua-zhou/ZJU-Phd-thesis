@@ -1,0 +1,73 @@
+\section{Introduction}\label{sec:intro}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{figures/teaser.pdf}
+    \caption{(a) Vanilla model executes full computation; (b) Skip-based model selectively skips some computation; (c) Deputy selectively light-weight computation.}
+    \label{fig:teaser}
+\end{figure}
+
+
+% ------------------ general intro of LLM ------------------
+Recent advances in large language models (LLMs) have led to remarkable improvements in various text understanding and generation tasks \citep{chang2024survey,zhou2025bslora,zhou2026balancing,zhou2026large,gao2025interleaved,gao2025uniicl,gao2025aim}. Despite these successes, the growing scale of LLMs, often containing billions of parameters, poses significant challenges in terms of computational cost and memory footprint during inference. 
+% This limitation hinders the deployment of such models on resource-constrained platforms. 
+To address this issue, numerous model compression techniques have been proposed, including quantization \citep{yang2023dynamic,yao2024exploring,zhou2024qpruner}, knowledge distillation \citep{wang2023self,li2024explanations}, and pruning \citep{ma2023llm,kim2024shortened,zhou2025rankadaptor}. However, such static compression approaches typically cause model performance degradation and compromise generalizability across tasks of varying complexity.
+
+\begin{figure*}[!t]
+\centering
+\begin{subfigure}[b]{0.32\textwidth}
+    \includegraphics[width=\textwidth]{figures/weight_svd_line.pdf}
+    \caption{Normalized average singular values}
+    \label{fig:weight_svd_line}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\textwidth}
+    \includegraphics[width=\textwidth]{figures/layer_ac_similarity.pdf}
+    \caption{Cosine similarity (low-rank)}
+    \label{fig:layer_ac_similarity}
+\end{subfigure}
+% \hfill
+% \begin{subfigure}[b]{0.24\textwidth}
+%     \includegraphics[width=\textwidth]{figures/layer_ppl_line.pdf}
+%     \label{fig:layer_ppl_line}
+% \end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\textwidth}
+    \includegraphics[width=\textwidth]{figures/layer_ppl_bar.pdf}
+    \caption{PPL under different layer groups.}
+    \label{fig:layer_ppl_bar}
+\end{subfigure}
+% \vspace{-20pt}
+\caption{Left: Normalized average singular values. Middle: Cosine similarity (low-rank). Right: PPL performance under skip/low-rank execution on layer groups.}
+% \caption{(A) Normalized average singular values. (B) Cosine similarity (low-rank). (C) PPL performance under skip/low-rank execution on a single layer. (D) PPL performance under skip/low-rank execution on layer groups.}
+\end{figure*}
+
+% ------------------ Current Solution ------------------
+To mitigate these drawbacks, recent work has focused on conditional computation methods that selectively activate only a subset of parameters based on the inputs, so as to decrease computational cost and preserve model performance. Methods such as \textit{early-exiting} \citep{elhoushi2024layerskip} or selective \textit{layer-dropping} \citep{fan2024notall,raposo2024mixture} have shown promising results, but they suffer from the problematic ``KV cache miss'' issue 
+% (Section \ref{sec:kv_cache}) 
+and batch process problem. They proposed that copying the KV caches from earlier layers \citep{schuster2022confident}, evict \citep{jiang2024dllm}, or recomputation \citep{chen2024eellm} to solve these issues, but inevitably risk losing valuable contextual information or introducing recomputation latency. Besides, attempts such as skipping only the Feed-Forward Network (FFN) layers will ignore the speedup potential gained from skipping part of the attention computation. Consequently, further optimization is required to achieve efficient LLM inference.
+
+
+% \begin{figure}[t]
+%     \centering
+%     \includegraphics[width=0.95\linewidth]{figures/performance_comparison.pdf}
+%     \caption{Performance comparison between Deputy and baselines.}
+%     \label{fig:teaser}
+% \end{figure}
+
+% ------------------ Our Method ------------------
+Low-rank approximation \citep{hsu2022language,li2023losparse,lv2023lightformer} offers another avenue for model compression. This technique significantly reduces computational overhead while maintaining the intrinsic dimension \citep{hu2022lora} and information of the original parameters. Compared to directly skipping layers, low-rank factorization can provide a more balanced solution: it reduces computation without sacrificing contextual information, while storing the low-rank KV values as the KV cache, thereby avoiding the KV cache issues introduced by layer skipping and improving performance (Section \ref{sec:motivation}). However, designing an approach to dynamic low-rank approximation has two technical challenges: (1) \textbf{Token Selection:} \textit{How to select which tokens should be executed by the low-rank branch}. (2) \textbf{Overhead Management:} \textit{how to mitigate the performance degradation and memory overhead introduced by additional low-rank weights.}
+
+In this paper, we introduce \textbf{Deputy}, a novel framework that introduces a new low-rank execution branch and dynamically selects a different execution branch for each token. To address the first challenge, we design separate decision modules for Attention and FFN layers in each Transformer block to provide an optimal execution branch for each token: (1) \textbf{Full-Parameters} branch executed with the pre-trained weights; (2) \textbf{Low-Rank} branch employs two low-rank weights to approximate the pre-trained weight; (3) \textbf{Skipping} branch skips the computation (FFN layers only). To tackle the second challenge, we finetune the LLM with LoRA \citep{hu2022lora}.  Afterwards, we apply a Least Squares Estimation (LSE) technique to compute a matrix $C$ that, together with $B$, approximates the pre-trained weights as $\textbf{BC} \approx \textbf{W}_{\text{pre}}$. This strategy allows us to introduce only one additional matrix, $\textbf{C}$, minimizing memory overhead and preserving efficiency. Additionally, we design a hybrid KV cache strategy, where KV cache would be stored as a low-rank value to reduce the storage footprint.
+
+We validate the effectiveness of Deputy using Llama-based models across diverse zero-shot tasks. Our results demonstrate that Deputy achieves superior accuracy, perplexity, and FLOPs reduction compared to baseline methods. Moreover, when utilizing the proposed hybrid KV cache method, Deputy can reduce storage overhead by an average of 38\%. In summary, our contributions are as follows:
+
+
+\begin{itemize}
+    \item We propose \textit{Deputy}, a dynamic inference framework that adaptively routes tokens to Full-Parameter, Low-Rank, or Skip branches. This granularity balances computational efficiency with strict KV-cache consistency.
+    Moreover, we derive a matrix $\textbf{C}$ via LSE to optimize the memory overhead. 
+    \item We tackle the memory bottleneck of LLM inference by introducing a \textbf{Hybrid KV Cache} strategy. By explicitly storing low-rank compressed states for non-critical tokens, we break the dependency between sequence length and memory usage.
+    \item We conduct comprehensive experiments on Llama models across various tasks, validating that Deputy markedly reduces computational cost, while achieving better or comparable accuracy relative to the baselines.
+\end{itemize}
+
+
