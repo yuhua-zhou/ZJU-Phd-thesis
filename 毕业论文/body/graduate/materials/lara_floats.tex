@@ -1,11 +1,11 @@
-% Auto-migrated figures/tables/algorithms from the original Overleaf project.
+% 第4章（LaRA）的图、表与算法环境。
 % Captions are retained close to the paper version in this first full-content migration.
 
 % ---- lara source 03_background.tex, block 01 (figure) ----
 \begin{figure}[!htbp]
     \centering
     \includegraphics[width=\linewidth]{body/graduate/figures/lara/adalora.pdf}
-    \caption[统一rank在剪枝恢复中的局限]{Limitations of AdaLoRA on a 50\% pruned Llama 1-7B. (A) High initial memory consumption, along with additional time and computational resources required for pruning the LoRA matrices; (B) Inferior performance in recovering pruned LLMs compared to both standard LoRA and random rank allocation.}
+    \caption[AdaLoRA在剪枝恢复中的局限]{AdaLoRA在剪枝率为50\%的Llama 1-7B上的局限。（A）初始显存占用较高，且对LoRA矩阵进行剪枝需要额外的时间与计算资源；（B）在剪枝后大语言模型的性能恢复中，其效果不及标准LoRA和随机秩分配。}
     \label{lara:fig:adalora}
 \end{figure}
 
@@ -13,16 +13,16 @@
 \begin{figure}[!t]
     \centering
     \includegraphics[width=\linewidth]{body/graduate/figures/lara/overview.pdf}
-    \caption[LaRA总体框架]{LaRA Workflow: In the discovery and estimation phase, we apply the LLM-Pruner \citep{ma2023llm} structured pruning method to generate a pruned version of the LLM. During the recovery phase, we profile the layer features from the pruned LLM, encoding and fusing them into a comprehensive representation. The Rank Allocator then takes the fused encoding as input and predicts optimal rank configurations for LoRA fine-tuning by interacting with the Scoring Model. The results from fine-tuning are subsequently used to incrementally update the Scoring Model.}
+    \caption[LaRA总体框架]{LaRA工作流程。在发现与评估阶段，采用LLM-Pruner\citep{ma2023llm}结构化剪枝方法得到剪枝后的大语言模型。在恢复阶段，提取剪枝后模型的层特征，并通过编码与融合形成综合表示。随后，秩分配器（Rank Allocator）以融合后的编码为输入，通过与评分模型（Scoring Model）交互，生成用于LoRA微调的候选秩配置。微调结果进一步用于增量更新评分模型。}
     \label{lara:fig:overview}
 \end{figure}
 
 % ---- lara source 04_method.tex, block 03 (table) ----
 \begin{table}[!bth]
   \centering
-  \caption[LaRA训练与测试数据集构成]{The data distribution of our datasets. The \underline{Original} means the original count of each pruning setting, and \underline{Augmented} indicates the augmented count for each pruning setting.}
+  \caption[LaRA训练与测试数据集构成]{LaRA数据集的样本分布。\underline{Original}表示各剪枝设置下的原始样本数量，\underline{Augmented}表示各剪枝设置下增强后的样本数量。}
   \label{lara:tab:dataset}
-  \resizebox{0.7\linewidth}{!}{
+  \resizebox{0.5\linewidth}{!}{
   \begin{tabular}{@{}c|cc|cc@{}}
     \toprule
     \multirow{2}{*}{{\makecell[c]{Pruning \\ Setting}}}
@@ -44,7 +44,7 @@
 \begin{figure}[htb]
 \centering
 \includegraphics[width=0.8\linewidth]{body/graduate/figures/lara/encoders.pdf}
-\caption[层特征编码器结构]{The details of the Encoders and Feature Fusion module. We use the mean value of SVD to encode the layer information, the ones-vector to encode the pruning setting and rank value, and the position encoding to encode the position feature. We use the Multi-Head Attention method to fuse the layer features.}
+\caption[层特征编码器结构]{编码器与特征融合模块的结构。对奇异值分解（SVD）得到的奇异值序列进行均值聚合以编码层信息，利用全1向量编码剪枝设置和秩值，利用位置编码表示层位置特征，并通过多头注意力融合层特征。}
 \label{lara:fig:encoders}
 \end{figure}
 
@@ -52,8 +52,8 @@
 \begin{figure}[h]
 \centering
 \includegraphics[width=1.0\linewidth]{body/graduate/figures/lara/scoring_performance.pdf}
-\caption[Scoring Model预测性能]{
-Evaluation of Scoring Model. Left: MAE ratio across pruning settings. Mid: MAE ratio across tasks. Right: sample rank correlation.
+\caption[评分模型预测性能]{
+评分模型的性能评估。左：不同剪枝设置下的平均绝对误差（MAE）比率；中：不同任务下的MAE比率；右：样本排序的相关性。
 }
 \label{lara:fig:scoring_performance}
 \end{figure}
@@ -62,11 +62,11 @@ Evaluation of Scoring Model. Left: MAE ratio across pruning settings. Mid: MAE r
 \begin{figure}[!htb]
 \centering
 \includegraphics[width=0.8\linewidth]{body/graduate/figures/lara/training_loss.pdf}
-\caption[Scoring Model训练收敛曲线]{
-(A) Training loss of the Scoring Model across different evaluation metrics.
-(B) Testing loss of the Scoring Model across evaluation metrics.
-(C) Training loss of the Rank Allocator.
-(D) Training entropy of the Rank Allocator.}
+\caption[评分模型与秩分配器的训练曲线]{
+（A）评分模型在不同评估指标上的训练损失；
+（B）评分模型在不同评估指标上的测试损失；
+（C）秩分配器的训练损失；
+（D）秩分配器的训练熵。}
 \label{lara:fig:training_loss}
 \end{figure}
 
@@ -74,7 +74,7 @@ Evaluation of Scoring Model. Left: MAE ratio across pruning settings. Mid: MAE r
 \begin{table}[!htb]
 \centering
 \caption[Llama-7B不同剪枝率主结果]{
-Zero-Shot performance comparison of LaRA and baseline on Llama 1-7B with different pruning settings. \textbf{Boldface} indicates the best performance for each benchmark/average metric. Underline means the second order performance. 
+LaRA与基线方法在不同剪枝设置下的Llama 1-7B上的零样本性能比较。\textbf{粗体}表示各基准任务及平均指标的最优结果，下划线表示次优结果。
 }
 \label{lara:tab:llama7b}
 \resizebox{0.95\textwidth}{!}{\begin{tabular}{@{}c|l|lc|cccccccc@{}}
@@ -162,7 +162,7 @@ Zero-Shot performance comparison of LaRA and baseline on Llama 1-7B with differe
 \begin{table}[!htb]
 \centering
 \caption[Vicuna-7B不同剪枝率主结果]{
-Zero-Shot performance comparison of LaRA and baseline on Vicuna-7B with different pruning settings. \textbf{Boldface} indicates the best performance for each benchmark/average metric. Underline means the second order performance. 
+LaRA与基线方法在不同剪枝设置下的Vicuna-7B上的零样本性能比较。\textbf{粗体}表示各基准任务及平均指标的最优结果，下划线表示次优结果。
 }
 \label{lara:tab:vicuna7b}
 \resizebox{0.95\textwidth}{!}{\begin{tabular}{@{}c|l|lc|cccccccc@{}}
@@ -249,8 +249,8 @@ Zero-Shot performance comparison of LaRA and baseline on Vicuna-7B with differen
 % ---- lara source 05_evaluation.tex, block 09 (table*) ----
 \begin{table}[!htb]
 \centering
-\caption[未见剪枝率上的泛化结果]{
-Zero-Shot performance comparison of LaRA and baseline on Llama1-7B and Vicuna-7B with different \underline{pruning settings that are not included in the dataset}. \textbf{Boldface} indicates the best performance for each benchmark/average metric. Underline means the second order performance. 
+\caption[未见剪枝率测试结果]{
+LaRA与基线方法在Llama 1-7B和Vicuna-7B上的零样本性能比较，采用不同的\underline{数据集中未包含的剪枝设置}。\textbf{粗体}表示各基准任务及平均指标的最优结果，下划线表示次优结果。
 }
 \label{lara:tab:unseen_pruning}
 \resizebox{0.95\textwidth}{!}{\begin{tabular}{@{}c|l|lc|cccccccc@{}}
@@ -331,8 +331,8 @@ Zero-Shot performance comparison of LaRA and baseline on Llama1-7B and Vicuna-7B
 % ---- lara source 05_evaluation.tex, block 10 (table*) ----
 \begin{table}[!t]
 \centering
-\caption[未见模型上的泛化结果]{
-Zero-Shot performance comparison of LaRA and baseline on \underline{models that are unseen in the dataset} with different pruning settings. \textbf{Boldface} indicates the best performance for each benchmark/average metric. Underline means the second order performance. 
+\caption[跨模型迁移测试结果]{
+LaRA与基线方法在\underline{数据集中未出现的模型}上的零样本性能比较，采用不同剪枝设置。\textbf{粗体}表示各基准任务及平均指标的最优结果，下划线表示次优结果。
 }
 \label{lara:tab:unseen_model}
 \resizebox{0.95\textwidth}{!}{\begin{tabular}{@{}c|l|lc|cccccccc@{}}
@@ -465,7 +465,7 @@ Zero-Shot performance comparison of LaRA and baseline on \underline{models that 
 \begin{table}[!htb]
 \centering
 \caption[LaRA主要消融实验]{
-Ablation study on the penalty factor of the reward function. Best reward, performance, and penalty for different $\lambda$ values on Lama7B and vicuna7B under the pruning settings of 20\%, 25\%, 30\%, and 50\%. 
+奖励函数惩罚系数的消融实验。在20\%、25\%、30\%和50\%剪枝率下，比较Llama-7B和Vicuna-7B采用不同$\lambda$值时获得的最优奖励及对应的性能与惩罚值。
 }
 \label{lara:tab:ablation}
 \resizebox{\linewidth}{!}{%
@@ -515,14 +515,14 @@ Ablation study on the penalty factor of the reward function. Best reward, perfor
 \begin{figure}[t]
     \centering
     \includegraphics[width=\linewidth]{body/graduate/figures/lara/heatmap.pdf}
-    \caption[逐层rank分配热图]{The optimal rank configurations of Llama-7B and Vicuna-7B under different pruning configurations. Here the x-axis is the index of the layer, the y-axis represents models under different pruning settings, and the cell indicates the allocated rank values.}
+\caption[逐层秩分配热图]{Llama-7B和Vicuna-7B在不同剪枝配置下的所选秩配置。横轴为层索引，纵轴表示不同剪枝设置下的模型，单元格表示分配的秩值。}
     \label{lara:fig:heatmap}
 \end{figure}
 
 % ---- lara source 05_evaluation.tex, block 13 (table) ----
 \begin{table}[!htb]
 \centering
-\caption[LaRA训练与搜索效率分析]{Time cost for providing the optimal rank configuration across different models and settings, including the profiling time of layer information and the sampling time to sample rank configurations. And the time cost for training the Scoring Model and Rank Allocator.}
+\caption[LaRA训练与搜索效率分析]{不同模型与设置下生成所选秩配置的时间开销，包括层信息提取时间和秩配置采样时间，以及评分模型与秩分配器的训练时间。}
 \label{lara:tab:efficiency_analysis}
 \resizebox{\linewidth}{!}{
 \begin{tabular}{c|cc|c|cc}
@@ -555,22 +555,24 @@ Ablation study on the penalty factor of the reward function. Best reward, perfor
 \centering
 \begin{subfigure}[b]{0.33\textwidth}
     \includegraphics[width=\textwidth]{body/graduate/figures/lara/ablation_performance.pdf}
-    \caption[Scoring Model损失权重消融]{The test loss across four different weight settings of the weighted loss function for training the Scoring Model.}
+    \caption[评分模型损失权重消融]{训练评分模型时，加权损失函数采用四种不同权重设置所得到的测试损失。}
     \label{lara:fig:ablation_performance}
 \end{subfigure}
 \hspace{10pt}
 \begin{subfigure}[b]{0.60\textwidth}
     \includegraphics[width=\textwidth]{body/graduate/figures/lara/ablation_augment.pdf}
-    \caption[数据增强规模消融]{Training and testing loss with and without data augmentation\texttt{LaRA\_no\_aug} vs \texttt{LaRA\_aug}).}
+    \caption[数据增强消融]{不采用与采用数据增强时的训练和测试损失（\texttt{LaRA\_no\_aug}与\texttt{LaRA\_aug}）。}
     \vspace{15pt}
     \label{lara:fig:ablation_augment}
 \end{subfigure}
+\caption[评分模型损失权重与数据增强消融]{评分模型的损失权重与数据增强消融实验。}
+\label{lara:fig:ablation_loss_augmentation}
 \end{figure}
 
 % ---- lara source 05_evaluation.tex, block 15 (table) ----
 \begin{table}[!htb]
 \centering
-\caption[层特征贡献消融]{Layer feature analysis. Best loss of training Scoring Model and Rank Allocator across different feature selection settings, including individual feature selection and pairwise feature selection. The lower loss value means better performance. \textbf{Boldface} indicates the best feature selection method, and \underline{underline} refers to the best performance under individual/pairwise feature selection.}
+\caption[层特征贡献消融]{层特征分析。比较不同特征选择设置下评分模型与秩分配器的训练损失，包括单一特征选择和两两特征组合。损失越低，表示在该数据集上的拟合误差越小。\textbf{粗体}表示损失最低的特征选择方法，\underline{下划线}分别表示单一特征选择和两两特征组合中的最低损失。}
 \label{lara:tab:ablation_features}
 \resizebox{\linewidth}{!}{
 \begin{tabular}{c|ccc|ccc|c}
@@ -582,4 +584,3 @@ Ablation study on the penalty factor of the reward function. Best reward, perfor
     \bottomrule
 \end{tabular}}
 \end{table}
-

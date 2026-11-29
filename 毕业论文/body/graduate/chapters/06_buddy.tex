@@ -1,18 +1,51 @@
 \chapter{面向多预算约束的全局动态深度路由方法}
 \label{chap:buddy}
+\ThesisCollectFloats{buddy}
+\ThesisFigureAlias{buddy:fig:observation_1_2}{1}
+\ThesisFigureAlias{buddy:fig:observation_2}{2}
+\ThesisFigureAlias{buddy:fig:overview}{3}
+\ThesisFigureAlias{buddy:fig:sub:decode_decision_bar}{4}
+\ThesisFigureAlias{buddy:fig:sub:decode_acc_bar}{4}
+\ThesisFigureAlias{buddy:fig:heat_map_rm12}{5}
+\ThesisFigureAlias{buddy:fig:observation_1}{6}
+\ThesisFigureAlias{buddy:fig:observation_1_3}{7}
+\ThesisFigureAlias{buddy:fig:heat_map_rm4}{8}
+\ThesisFigureAlias{buddy:fig:heat_map_rm8}{9}
+\ThesisFigureAlias{buddy:fig:heat_map_rm16}{10}
+\ThesisFigureAlias{buddy:fig:grpo_loss}{11}
+\ThesisFigureAlias{buddy:fig:grpo_reward}{11}
+\ThesisFigureAlias{buddy:fig:grpo_entropy}{11}
+\ThesisFigureAlias{buddy:fig:grpo_ce}{11}
+\ThesisFigureAlias{buddy:fig:grpo_result}{11}
+\ThesisFigureAlias{buddy:fig:budget_predictor_acc}{12}
+\ThesisTableAlias{buddy:tab:teaser_table}{1}
+\ThesisTableAlias{buddy:tab:result_llama8b}{2}
+\ThesisTableAlias{buddy:tab:result_qwen2.5}{3}
+\ThesisTableAlias{buddy:tab:ablation_states}{4}
+\ThesisTableAlias{buddy:tab:ablation_prior}{4}
+\ThesisTableAlias{buddy:tab:ablation_lambda}{5}
+\ThesisTableAlias{buddy:tab:latency_breakdown}{6}
+\ThesisTableAlias{buddy:tab:training_cost}{7}
+\ThesisTableAlias{buddy:tab:result_llama2}{8}
+\ThesisTableAlias{buddy:tab:result_llama13b}{9}
+\ThesisTableAlias{buddy:tab:gsm8k_benchmark}{10}
+\ThesisTableAlias{buddy:tab:ablation_start_layer}{5}
+\ThesisTableAlias{buddy:tab:result_speed_full}{11}
 
-\section{本章问题：从局部动态计算到全局预算调度}
-第\ref{chap:deputy}章通过token$\times$module粒度的条件计算说明，不同词元并不需要相同的计算强度。然而，在真实大模型服务中，资源约束往往以更加全局和明确的形式出现。例如，交互式请求可能给出严格时延上限，边缘设备只能承受固定深度，数据中心则需要针对不同服务等级提供多个计算预算。此时，系统更关心“本次请求最多/恰好执行多少个Transformer块”，而不仅是各层局部决策的平均FLOPs。
+\section{引言}
+词元级条件计算可以依据隐藏状态选择完整、低秩或跳过路径，从而细粒度地调节平均计算强度。然而，彼此独立的局部分支选择不能直接限定单个请求实际执行的Transformer块数，不同词元采用不同路径还会增加批量推理中的分组与调度开销。在多租户和分级服务场景中，服务系统往往需要根据请求优先级或资源状态提供不同且可预测的计算等级，这要求路由机制在保留输入适应性的同时满足请求级的全局预算。基于这一需求，本章以Transformer块的执行数量作为约束，研究如何在给定深度预算下联合选择对当前输入更有价值的网络层。
 
-已有深度裁剪方法可分为静态和动态两类。Shortened LLaMA、ShortGPT和SLEB等静态方法通过校准数据估计层重要性，再对所有请求永久删除同一组层\cite{kim2024shortened,men2024shortgpt,song2024sleb}。这类方法执行路径规则、容易获得实际加速，但忽略输入差异，并且每种预算通常需要独立选择或维护一个子模型。PuDDing、FiRST、DASH等动态方法开始根据输入选择不同层\cite{wee2025pudding,jain2025first,yang2025dash}，但多数方法仍围绕固定稀疏率或局部execute/skip决策展开；一些方法只能控制期望或平均计算量，难以对单个请求提供严格执行层数保证。此外，许多动态深度方法在prefill阶段确定路径后，在整个自回归decode过程中保持不变，而生成上下文本身会持续变化。
+已有深度裁剪方法可分为静态和动态两类。Shortened LLaMA\cite{kim2024shortened}、ShortGPT\cite{men2024shortgpt}和SLEB\cite{song2024sleb}等静态方法通过校准数据估计层重要性，再对所有请求永久删除同一组层。这类方法的执行路径规则，有利于获得实际加速，但难以适应输入差异，且不同预算通常需要分别确定或维护子模型。PuDDing\cite{wee2025pudding}、FiRST\cite{jain2025first}、DASH\cite{yang2025dash}等动态方法根据输入选择执行层，但对预算的控制方式仍存在差异：部分方法面向固定稀疏率训练，另一些方法通过局部执行或跳过决策控制期望计算量，尚难同时实现单模型多预算适配与请求级执行层数约束。此外，部分方法在预填充阶段确定路径后，在整个自回归解码过程中复用该路径，未充分考虑生成上下文变化对层重要性的影响。
 
-本章介绍BUDDY\cite{zhou2026buddy}，研究如下问题：\textbf{能否用一个模型同时服务多个严格计算预算，在每个预算下对候选层进行全局排序与Top-$k$选择，并使层集合既随输入变化，也能够随自回归上下文持续更新？} BUDDY由Decision Module、KV-aware Planner和可选的Budget Predictor组成，将全文的动态资源管理从Deputy的局部执行强度选择进一步推进到面向整网深度的全局预算调度。
+针对上述问题，本章提出面向多预算约束的动态深度路由方法BUDDY\cite{zhou2026buddy}。该方法在同一组模型参数下，根据当前上下文对候选层进行全局排序，并通过Top-$k$选择满足给定的执行层数预算。为兼顾输入差异和解码过程中持续变化的计算需求，BUDDY包含层决策模块（Decision Module）、KV感知规划器（KV-aware Planner）和可选的预算预测器（Budget Predictor）。层决策模块负责全局层选择，KV感知规划器为解码时的路径更新提供低开销上下文，预算预测器则在未指定预算时学习计算量与任务质量之间的权衡。三者分别对应“选择哪些层”“如何利用最新上下文更新选择”以及“未指定预算时执行多少层”三个具体问题。
 
-\section{背景：深度裁剪与两项关键观察}
+在第\ref{sec:thesis_framework}节的统一框架下，本章对应式\eqref{eq:thesis_resource_allocation}的第四个实例：以解码上下文$x_{1:t}$与用户预算$b$为状态，以候选中间层的Top-$k$子集为动作，以执行层数表示的计算成本$C_{\mathrm{compute}}$为约束。与第\ref{chap:deputy}章的分支比例软约束不同，本章的约束$\mathbf C(\mathbf a;\mathbf z)\preceq\mathbf B$以硬约束形式作用于每个请求；当用户未指定预算时，预算预测器则将其转化为式\eqref{eq:buddy_reward}所示的质量--成本软约束目标。
+
+\section{动态深度建模与研究动机}
 \label{sec:buddy_motivation}
 
 \subsection{动态深度的形式化}
-对于包含$L$个Transformer块$\mathcal{B}=\{B_1,\ldots,B_L\}$的模型，传统密集推理依次执行全部层。若使用二值mask $M_l\in\{0,1\}$控制第$l$层，则隐藏状态更新可写为
+对于包含$L$个Transformer块$\mathcal{B}=\{B_1,\ldots,B_L\}$的模型，传统密集推理依次执行全部层。若使用二值掩码$M_l\in\{0,1\}$控制第$l$层，则隐藏状态更新可写为：
 \begin{equation}
 H_l=
 \begin{cases}
@@ -21,35 +54,53 @@ H_{l-1}, & M_l=0.
 \end{cases}
 \label{eq:buddy_layer_mask}
 \end{equation}
-理论上共有$2^L$种执行路径，逐路径搜索不可行。因此，BUDDY将组合选择问题转化为“层重要性排序+给定预算Top-$k$选择”：模型只需为每个候选层输出一个上下文相关分数，再根据预算确定执行数量。
+理论上共有$2^L$种执行路径，逐路径搜索的开销随模型深度指数增长。为此，本章将组合选择问题转化为层重要性排序与给定预算下的Top-$k$选择：首先为每个候选层计算上下文相关的重要性分数，再根据预算确定执行数量。
 
 \subsection{观察一：层重要性具有输入依赖性}
-原论文首先采用跳过单层后PPL变化等指标，在WikiText-2/PTB等数据上分析不同输入的层重要性。如图\ref{buddy:fig:observation_1_2}及补充图\ref{buddy:fig:observation_1}、\ref{buddy:fig:observation_1_3}所示，同一层在不同输入上的重要性排序跨度很大。例如部分中间层的平均排名处于中等水平，但在具体样本上可从最重要的一组变化到较不重要的一组。该现象意味着静态方法根据全局平均分数保留固定层集合，会把“平均重要性”误当成“每个样本的重要性”。因此，层选择应至少是input-adaptive的。
+为分析层重要性对输入的依赖，本章在Llama2-7B上对每一条输入样本单独估计各层的重要性。具体做法是：逐层跳过第$l$个Transformer块，测量该操作引起的困惑度（PPL）变化$\Delta\mathrm{PPL}_l$，$\Delta\mathrm{PPL}_l$越小说明跳过该层对预测影响越小、该层越易被移除；随后按$\Delta\mathrm{PPL}$由小到大对全部层排序，得到该样本的\emph{移除顺序}（remove order），排名靠前者更易被删除。对每条样本重复上述过程，即可得到同一层在不同输入下的排名分布。
 
-\subsection{观察二：层重要性会随decode上下文变化}
-更进一步，BUDDY在同一请求的不同上下文长度上重新计算层重要性。如图\ref{buddy:fig:observation_2}所示，随着上下文从较短前缀逐步扩展到更长前缀，多个中间层的相对排名持续改变，甚至出现“早期重要--中期不重要--后期重新重要”的非单调变化。自回归生成每一步都改变条件分布，因此，只在prefill结束时确定一次层集合并在全部decode step复用，也会忽略这种动态性。
+图\ref{buddy:fig:observation_1_2}、图\ref{buddy:fig:observation_1}和图\ref{buddy:fig:observation_1_3}以小提琴图汇总这些排名分布：横轴为层编号，纵轴为该层的移除顺序（$1$至$32$，数值越大表示越重要、越应保留），每个小提琴描述对应层在所有输入样本上的排名分布密度，中间红色横线为中位数排名，上下端点为观测到的排名范围。三张图分别对应不同的重要性指标与数据集：图\ref{buddy:fig:observation_1_2}和图\ref{buddy:fig:observation_1}均在WikiText-2上得到，前者使用$\Delta\mathrm{PPL}$指标，后者改用Taylor敏感度指标；图\ref{buddy:fig:observation_1_3}则在PTB数据集上使用$\Delta\mathrm{PPL}$指标。
+\ThesisEmitFigure{buddy:fig:observation_1_2}
+\ThesisEmitFigure{buddy:fig:observation_1}
+\ThesisEmitFigure{buddy:fig:observation_1_3}
+读图时应重点关注两点。其一是单个小提琴的\emph{纵向跨度}：跨度越大，说明同一层在不同输入下的排名越分散。以图\ref{buddy:fig:observation_1_2}中的第10层为例，其中位数排名约为第15位，但整体分布从最易移除的一端一直延伸到约第26位，表明该层在部分样本中近乎冗余、在另一些样本中却相当关键。与之相对，该图中首层、末层附近（如第1、2层与第31、32层）的小提琴又窄又高，集中于高排名区间，说明在$\Delta\mathrm{PPL}$指标下这些层对几乎所有输入都难以移除，与BUDDY固定执行首末层的设计相符。其二是\emph{跨图对比}：同一层的中位数排名会随指标和数据集明显改变。在指标维度上，比较图\ref{buddy:fig:observation_1_2}与图\ref{buddy:fig:observation_1}可见，第30层在$\Delta\mathrm{PPL}$下的中位数排名约为第26位，在Taylor指标下却降至约第3位；第1层在两种指标下也分别处于最高和最低排名区间，两种指标对首尾层的判断几乎相反。在数据集维度上，比较图\ref{buddy:fig:observation_1_2}与图\ref{buddy:fig:observation_1_3}可见，第21层和第29层在WikiText-2上的中位数排名约为第14位和第18位，在PTB上均降至约第6位。这说明层重要性不仅随输入样本变化，也随评估指标与数据分布变化，由单一校准集和单一指标得到的静态排序难以代表所有输入。
 
-上述两项观察构成BUDDY的核心动机：层级计算需求同时依赖\textbf{输入内容}与\textbf{当前生成上下文}，因此全局层调度应当是context-conditioned的，而不是固定子网络。
+综合来看，同一层在不同输入上的排名分布并不集中，部分中间层在不同样本中分别落入高、低重要性区间。该观察说明，校准集上的平均层分数会掩盖样本间的排序差异；如果所有输入均使用同一固定层集合，这部分样本相关信息将不会参与路由决策。因此，本章使用输入相关评分器，而不把图中现象解释为任一层在所有任务上均可固定删除。
+
+\subsection{观察二：层重要性随解码上下文变化}
+观察一针对的是完整输入，而自回归生成中上下文随每个新词元不断增长。为考察层重要性在解码过程中是否保持稳定，本章在WikiText-2上取同一条输入，将其前缀长度从256个词元逐步扩展至512个词元，以不同前缀长度模拟生成过程的不同阶段；在每个前缀长度下重新估计Llama2-7B各层的重要性，并将其排序为移除顺序。结果如图\ref{buddy:fig:observation_2}所示。
+\ThesisEmitFigure{buddy:fig:observation_2}
+该热图的横轴为当前上下文长度，对应解码推进的位置；纵轴为层编号（图中自0开始计数）；每个单元格的颜色表示该层在对应上下文长度下的移除顺序，红色表示排名高、越应保留，蓝色表示排名低、越易移除。读图时可沿横向观察每一行：若某一行颜色保持不变，说明该层的重要性不随生成过程变化；若颜色沿横轴发生明显转变，则说明该层的相对重要性随上下文改变。
+
+按这一方式可以将各层分为两类。第一类层的颜色在整个区间内基本不变：编号为3至8的层始终呈红色，编号为29、30的层始终呈深蓝色，说明这些层在整个解码区间内的相对排名基本稳定。第二类层集中在编号约为13至23的中间区域，其颜色沿横轴出现明显变化。以编号为14的层为例：上下文长度约为256至340时，该行呈浅黄色，排名处于中等偏上；约352至480时转为浅蓝色，排名下降、变得更易移除；约480之后又回到浅黄色，重要性重新回升。编号为21、22的层则呈现相反的变化：前段以浅蓝色为主，在上下文长度约370至416时转为橙色，排名显著上升，随后又有所回落。靠近输入端的编号为1的层同样不稳定：上下文长度约330之前呈黄色，此后转为蓝色，并在约370至416之间颜色最深。这些变化并非单调增减，而是随上下文内容发生起伏。
+
+因此，预填充阶段得到的层集合不能被直接视为适用于整个解码过程的固定层集合：稳定层可以在较长区间内复用同一决策，而中间区域的层需要随最新上下文重新评估。本章在第\ref{sec:buddy_dynamic_analysis}节进一步比较复用预填充路径和逐步更新路径两种策略。
+
+上述两项观察表明，层级计算需求同时依赖输入内容与当前生成上下文。相应地，全局深度调度需要以运行状态为条件，在预算约束下动态分配各层的执行机会。这一需求构成BUDDY的设计依据。
+\FloatBarrier
 
 \section{设计目标与总体框架}
 \label{sec:buddy_framework}
-表\ref{buddy:tab:teaser_table}从四个维度概括不同深度方法的能力：Budget Strict表示能否严格满足给定执行层数，Budget Flexibility表示一个模型能否服务多个预算，Input Adaptive表示能否针对输入选择不同层，Decode Adaptive表示是否能在生成过程中重新路由。BUDDY的目标是同时满足这四项性质。
+表\ref{buddy:tab:teaser_table}从四个维度比较不同深度裁剪方法：预算严格性（Budget Strict）表示能否确定性地控制执行层数，预算灵活性（Budget Flexibility）表示单个模型能否服务多个预算，输入自适应性（Input Adaptive）表示能否针对输入选择不同层，解码自适应性（Decode Adaptive）表示能否在生成过程中更新路径。BUDDY的设计目标是在同一框架中同时支持这四项性质。
+\ThesisEmitTableRef{buddy:tab:teaser_table}
 
-整体框架见图\ref{buddy:fig:overview}。给定输入$x$和可选计算预算$b$，BUDDY执行三个步骤：
+整体框架见图\ref{buddy:fig:overview}。给定输入$x$和可选计算预算$b$，各模块协同完成以下计算：
+\ThesisEmitFigure{buddy:fig:overview}
 \begin{enumerate}
-    \item KV-aware Planner从固定执行的浅层KV状态中构造低成本全局上下文信号；
-    \item Decision Module根据上下文与预算为候选中间层打分，确定性执行Top-$k$层，从而得到严格预算下的二值mask；
-    \item 若用户没有显式提供预算，则Budget Predictor从同一上下文中预测离散计算等级，在模型质量和计算成本之间自动权衡。
+    \item KV感知规划器复用固定执行的首层KV状态，构造覆盖完整前缀的上下文信号；
+    \item 层决策模块根据上下文为候选中间层评分，再按预算确定执行数量，通过确定性Top-$k$选择产生二值执行掩码；
+    \item 若未显式提供预算，则预算预测器根据同一上下文选择离散计算等级，为层决策模块提供执行层数约束。
 \end{enumerate}
-在decode阶段，Planner会随最新生成词元更新上下文，使Decision Module能够重新计算层分数并改变后续执行路径。
+在解码阶段，KV感知规划器随最新生成词元更新上下文，使层决策模块能够重新计算各层分数，并在保持执行层数约束的同时调整执行路径。
+\FloatBarrier
 
-\section{严格预算下的Decision Module}
+\section{严格深度预算下的层决策模块}
 \label{sec:buddy_decision}
 
-\subsection{排序与Top-$k$选择}
-BUDDY固定执行首层和末层，将中间$L_{\mathrm{mid}}=L-2$层作为候选集合$\mathcal{B}_{\mathrm{mid}}=\{B_2,\ldots,B_{L-1}\}$。给定上下文表示$H\in\mathbb{R}^{n\times D}$，轻量评分器$F(\cdot)$输出每个候选层的分数$s\in\mathbb{R}^{L_{\mathrm{mid}}}$。预算$b\in(0,1]$表示目标执行层比例，并转换为中间层执行数量
+\subsection{\texorpdfstring{排序与Top-$k$选择}{排序与Top-k选择}}
+BUDDY固定执行首层和末层，将中间$L_{\mathrm{mid}}=L-2$层作为候选集合$\mathcal{B}_{\mathrm{mid}}=\{B_2,\ldots,B_{L-1}\}$。给定上下文表示$H\in\mathbb{R}^{n\times D}$，轻量评分器$F(\cdot)$输出每个候选层的分数$s\in\mathbb{R}^{L_{\mathrm{mid}}}$。预算$b\in(0,1]$表示目标执行层比例，并将其转换为中间层执行数量：
 \begin{equation}
-k=\mathrm{round}(bL)-2.
+k=\operatorname{clip}\!\left(\mathrm{round}(bL)-2,\,0,\,L_{\mathrm{mid}}\right).
 \label{eq:buddy_k}
 \end{equation}
 推理时直接执行得分最高的$k$个中间层：
@@ -57,57 +108,62 @@ k=\mathrm{round}(bL)-2.
 M=\mathrm{TopK}(\mathrm{Softmax}(s'),k),\qquad M\in\{0,1\}^{L_{\mathrm{mid}}}.
 \label{eq:buddy_topk}
 \end{equation}
-与用预算惩罚项控制平均FLOPs不同，式\eqref{eq:buddy_k}--\eqref{eq:buddy_topk}在单个样本层面就确定了执行层数，因此能够严格满足用户给定的深度预算。
+式\eqref{eq:buddy_k}--\eqref{eq:buddy_topk}将连续预算转换为离散执行层数，并在每个样本上确定性地执行相应数量的层。因此，预算控制由层选择机制直接实现，无需仅通过惩罚项约束平均FLOPs。这里的严格性针对取整和边界处理后的执行层数，不包含对实际运行时延的直接保证。
 
 \subsection{离线层重要性先验与归一化}
-完全从随机评分器开始学习动态层排序可能导致训练早期不稳定。BUDDY允许融合一个在小规模校准集上计算的静态层重要性先验$p$。原论文考察三类指标：删除某层导致的$\Delta\mathrm{PPL}$、Taylor/Fisher类权重敏感度，以及输入输出隐藏状态的cosine dissimilarity。不同指标量纲和分布差异较大，因此首先统一“数值越大表示越重要”的方向；对非负重尾指标使用$\log(1+x)$压缩；随后利用中位数和四分位距计算鲁棒$z$-score：
+从随机初始化的评分器学习动态层排序，可能导致训练早期的路由不稳定。为提供初始重要性参考，本章在小规模校准集上计算静态层重要性先验$p$，并将其与动态评分融合。本文考察三类先验指标：跳过某层导致的$\Delta\mathrm{PPL}$、Taylor/Fisher类权重敏感度，以及基于隐藏表示的余弦差异度；每次实验使用其中一类指标。由于各类指标的量纲和分布不同，首先统一其方向，使数值越大表示层越重要；对非负重尾指标使用$\log(1+x)$压缩；随后利用中位数和四分位距计算鲁棒标准分数$z$：
 \begin{equation}
 z_l=\frac{\widetilde{x}_l-\mathrm{median}(\widetilde{x})}{\mathrm{IQR}(\widetilde{x})+\varepsilon}.
 \end{equation}
-再通过跨层rank normalization/经验CDF将分数映射到可比较范围。融合后的评分写为
+再通过跨层秩归一化，即经验累积分布映射，将分数转换到可比较范围。融合后的评分写为：
 \begin{equation}
 s'=s+\omega\widetilde p,
 \label{eq:buddy_prior_fusion}
 \end{equation}
-其中$\omega$控制动态评分与静态先验的平衡。表\ref{buddy:tab:ablation_prior}与表\ref{buddy:tab:ablation_lambda}给出了不同先验和融合强度的消融。
+其中$\omega$控制静态先验对动态评分的影响。先验类型与融合强度的消融结果见第\ref{sec:buddy_ablation}节。
 
 \subsection{多预算联合训练}
-为了让同一个Decision Module覆盖多个预算，BUDDY在训练期间对每个mini-batch随机采样目标稀疏率，并允许batch内不同样本具有不同预算。采样空间显式包含零稀疏率，即完整执行所有层，以保证每个Transformer块在训练中都能周期性获得梯度更新。前向传播使用hard Top-$k$得到真实二值mask，反向传播则通过Straight-Through Estimator（STE）\cite{bengio2013estimating}使用连续层分数近似梯度，从语言建模损失向评分器和LoRA参数传播。
+为使同一个层决策模块适应多个预算，本章在训练期间随机采样目标稀疏率，并允许同一批次内的不同样本采用不同预算。采样空间显式包含零稀疏率，即完整执行所有层，使各Transformer块中的可训练参数均有机会获得梯度更新。给定预算$b$产生的二值掩码记为$M(b)$，联合训练采用标准的下一词元预测目标：
+\begin{equation}
+\mathcal L_{\mathrm{SFT}}
+=-\sum_t\log p_\Theta\!\left(y_t\mid y_{<t},x,M^{(t)}(b)\right).
+\end{equation}
+前向传播使用离散Top-$k$选择产生二值掩码，反向传播则采用直通估计器（Straight-Through Estimator，STE）\cite{bengio2013estimating}，通过连续层分数近似梯度，使语言建模损失能够更新评分器和LoRA参数。其中，Top-$k$选择保证执行层数满足约束，随机预算训练则使共享参数适应不同$k$下的计算路径，二者分别承担预算控制与跨预算适配的作用。
 
-该设计与为每种稀疏率单独训练一个模型不同：所有预算共享同一个backbone、LoRA和Decision Module。预算改变时只改变$k$，无需更换权重或重新裁剪。
+所有预算共享同一主干模型、LoRA参数和层决策模块。预算变化时，通过调整$k$改变执行深度，无需更换模型权重或重新执行静态裁剪。
 
-\section{KV-aware Planner：低开销感知完整生成上下文}
+\section{基于KV缓存的上下文感知规划}
 \label{sec:buddy_kvplanner}
 
-\subsection{decode-time路由面临的信息问题}
-若每个decode step只使用最新一个token的隐藏状态做层选择，路由器看到的上下文过于局部；若重新编码整个历史序列，又会引入与节省计算相当甚至更大的额外开销。BUDDY利用自回归推理本来就维护的KV cache解决这一矛盾。
+\subsection{解码阶段的上下文获取}
+每个解码步骤只新增一个词元，若层选择仅依赖该词元的隐藏状态，路由器获取的上下文信息较为有限；若为每次决策重新编码完整历史序列，则会增加额外计算开销。为兼顾上下文完整性与路由成本，本章复用自回归推理过程中已有的KV缓存构造路由特征。
 
-由于首个Transformer块始终执行，其KV cache在所有预算下都完整存在。KV-aware Planner复用第一层已有缓存，并将新生成token对应的KV状态与历史缓存拼接，从而构造覆盖完整前缀的上下文信号。原论文考察三种输入形式：Key states、Value states以及逐元素相加的Key+Value，即
+由于首个Transformer块始终执行，其KV缓存在各预算下均覆盖完整前缀。KV感知规划器将新生成词元的KV状态与首层历史缓存拼接，构造随生成过程更新的上下文信号。本文考察三种输入形式：键状态、值状态以及二者逐元素相加的结果，即：
 \begin{equation}
 G_t\in\{K_1^{1:t},\;V_1^{1:t},\;K_1^{1:t}+V_1^{1:t}\}.
 \label{eq:buddy_global_context}
 \end{equation}
-Decision Module再对$G_t$进行token pooling并通过轻量MLP产生层分数。主实验选择Value states作为默认特征。这样，无需增加独立的历史编码器，也不需要重新prefill完整前缀，即可让路由器感知不断增长的上下文。
+层决策模块对$G_t$进行词元维度的池化，再通过轻量多层感知机（MLP）计算各层分数。主实验采用值状态作为默认特征。该设计无需额外的历史编码器或重复执行完整前缀的预填充，即可利用持续扩展的上下文进行层选择。
 
-\subsection{动态重路由与KV一致性}
-在每个decode阶段，Planner随新的Key/Value和当前token更新$G_t$，Decision Module据此重新计算层排名。由于首层、末层固定执行，并且中间层采用结构化block级Top-$k$选择，路径变化比Deputy的token$\times$module分支更规则。图\ref{buddy:fig:sub:decode_decision_bar}和图\ref{buddy:fig:sub:decode_acc_bar}分别展示decode重路由策略和对应性能；图\ref{buddy:fig:heat_map_rm12}及补充图\ref{buddy:fig:heat_map_rm4}--\ref{buddy:fig:heat_map_rm16}进一步可视化不同预算下随生成位置变化的层选择。
+\subsection{解码过程中的动态路径更新}
+在每个解码步骤，KV感知规划器利用新增词元的键和值更新$G_t$，层决策模块据此重新计算层排名。首层与末层固定执行，中间层则采用Transformer块级Top-$k$选择，使路径更新始终服从给定的深度预算。解码路径数量、路径更新策略以及不同预算下的层执行频率将在第\ref{sec:buddy_dynamic_analysis}节中分析。
 
-\section{Budget Predictor：用户未指定预算时的自动资源选择}
+\section{未指定预算时的自适应资源分配}
 \label{sec:buddy_budget_predictor}
 
 \subsection{离散预算策略}
-严格预算模式假定上层系统已经给出$b$。在实际服务中，也存在“尽可能保持质量，同时自动减少容易样本计算”的场景。为此，BUDDY增加可选Budget Predictor。给定KV-aware上下文$G=\phi(x)$，Budget Predictor定义离散策略
+严格预算模式假定上层系统已给出$b$。当服务端未指定预算时，模型还需要根据输入的计算需求，在任务质量与执行成本之间自适应选择工作点。为此，本章引入可选的预算预测器。给定KV感知上下文$G=\phi(x)$，预算预测器定义离散策略：
 \begin{equation}
-\pi_\theta(k\mid G),\qquad k\in\mathcal{A}=\{1,2,\ldots,L_{\mathrm{set}}\},
+\pi_\theta(k\mid G),\qquad k\in\mathcal{A}=\{1,2,\ldots,L_{\mathrm{mid}}\},
 \end{equation}
-其中动作$k$对应执行$k$个中间层，完整预算为
+其中动作$k$对应执行$k$个中间层，完整预算为：
 \begin{equation}
 b(k)=\frac{k+2}{L}.
 \end{equation}
-因此，BUDDY既可以在用户指定预算时严格执行Top-$k$，也可以在没有预算时由Predictor自主选择计算等级。
+因此，BUDDY既支持在显式预算下执行Top-$k$层选择，也支持先由预算预测器选择计算等级，再在该等级下进行层选择。
 
 \subsection{基于GRPO的性能--成本优化}
-Budget Predictor在主模型和Decision Module冻结后单独训练。对于目标序列$y$，在预算$b(k)$下通过teacher forcing获得token概率，其交叉熵为
+预算预测器在主模型和层决策模块冻结后单独训练。对于目标序列$y$，在预算$b(k)$下采用教师强制方式，即以真实历史词元作为条件，计算下一词元概率。其交叉熵为：
 \begin{equation}
 \mathrm{CE}(\hat p_{b(k)},y)
 =-\frac{1}{T-1}\sum_{t=2}^{T}\log \hat p_{b(k)}(y_t\mid x,y_{<t}).
@@ -126,89 +182,116 @@ r(k)=-\lambda_{\mathrm{perf}}\,\mathrm{CE}(\hat p_{b(k)},y)
 \begin{equation}
 A^{(j)}=\frac{r^{(j)}-\mu}{\sigma+\varepsilon}.
 \end{equation}
-随后采用带熵正则的GRPO目标优化离散预算策略：
+随后采用带熵正则的GRPO\cite{shao2024deepseekmath}目标优化离散预算策略：
 \begin{equation}
 \mathcal{L}_{\mathrm{GRPO}}(\theta)
 =-\frac{1}{M}\sum_{j=1}^{M}A^{(j)}\log\pi_\theta(k^{(j)}\mid G)
 -\beta\mathcal{H}(\pi_\theta(\cdot\mid G)).
 \label{eq:buddy_grpo}
 \end{equation}
-训练过程中仅更新Budget Predictor。图\ref{buddy:fig:grpo_loss}--\ref{buddy:fig:grpo_result}保留了GRPO训练的loss、reward、entropy、CE和预算预测行为，图\ref{buddy:fig:budget_predictor_acc}进一步给出预测预算与任务性能之间的关系。
+训练过程中仅更新预算预测器，相关训练曲线和预算分配结果见第\ref{sec:buddy_ablation}节。
 
 \section{实验设置}
 \label{sec:buddy_exp_setup}
 
 \subsection{模型与数据集}
-原论文在Llama3-8B\cite{dubey2024llama3}和Qwen2.5-7B-Instruct\cite{yang2024qwen}上进行主实验，并在附录扩展到Llama2-7B、Llama1-13B以及GSM8K\cite{cobbe2021gsm8k}等设置。主要评估OpenBookQA、PIQA、BoolQ、SocialIQA、HellaSwag、ARC-Easy、ARC-Challenge和WinoGrande八个常识推理任务，使用统一evaluation harness进行zero-shot或论文规定的评测。训练阶段使用Alpaca指令数据\cite{taori2023stanford}联合优化LoRA与Decision Module。
+本章以Llama3-8B\cite{dubey2024llama3}和Qwen2.5-7B-Instruct\cite{qwen2025qwen25}为主要实验模型，并在Llama2-7B和Llama1-13B上验证方法对不同模型规模的适用性。评测沿用第\ref{sec:common_benchmark}节所述的统一基准与评测口径，主要评测任务包括OpenBookQA、PIQA、BoolQ、SocialIQA、HellaSwag、ARC-Easy、ARC-Challenge和WinoGrande八个常识推理基准，采用lm-eval-harness\cite{gao2023lmeval}构造统一评测提示并统计任务性能；此外，使用GSM8K\cite{cobbe2021gsm8k}考察数学推理场景。训练阶段采用Alpaca\cite{taori2023stanford}指令数据联合优化LoRA参数与层决策模块。
 
 \subsection{预算设置与基线}
-主实验考察移除4、8、12和16个block，对32层模型分别对应12.5\%、25\%、37.5\%和50\%的深度稀疏率。静态基线包括Shortened LLaMA、ShortGPT和SLEB；动态基线包括PuDDing与FiRST。为了突出“一个模型多预算”的特性，BUDDY的四个稀疏率由同一套训练权重支持，而静态方法通常需要针对不同删除数量分别确定层集合。
+主实验考察跳过4、8、12和16个Transformer块，对32层模型分别对应12.5\%、25\%、37.5\%和50\%的深度稀疏率。对于层数不同的模型，按实际总层数计算相应的深度稀疏率。静态基线包括Shortened LLaMA、ShortGPT和SLEB，动态基线包括PuDDing与FiRST。BUDDY在各预算下使用同一套训练权重，静态方法则针对不同预算分别确定保留层集合，以此比较多预算适配能力及相同执行层数下的任务性能。
 
 \subsection{训练与实现超参数}
-主实验采用LoRA rank $r=8$，并作用于全部线性模块；训练数据为Alpaca。Decision Module默认使用第一层Value states作为上下文特征，静态先验采用Taylor指标，先验融合系数设置为$\omega=0.1$。模型采用BFloat16精度，优化器为AdamW，warm-up为100 step，学习率$1\times10^{-4}$，batch size为8，共训练2个epoch。所有主要基线在可行情况下使用相同训练配置，以减少训练资源差异对比较结果的影响。
+主实验将秩为$r=8$的LoRA适配器应用于全部线性模块。层决策模块默认使用第一层值状态作为上下文特征，静态先验采用Taylor指标，先验融合系数设置为$\omega=0.1$。模型采用BFloat16精度，优化器为AdamW，学习率预热步数为100，学习率为$1\times10^{-4}$，批大小为8，共训练2轮。各主要基线在可行情况下采用相同训练配置，以减少训练资源差异对比较结果的影响。
 
-Decision Module具体实现为两层MLP（Linear--SiLU--Linear），每个step为所有中间层输出实值分数。batch内不同请求可能得到不同mask，因此推理实现按层进行sub-batch grouping：在第$\ell$层只gather满足$M_\ell=1$的请求执行该block，其余请求通过identity路径，再将结果scatter回原batch顺序。这一实现保证了混合路由下的正确性，也是后文gather/scatter系统开销的来源。
+层决策模块采用两层MLP（Linear--SiLU--Linear），在每个推理步骤为所有中间层输出实值分数。同一批次内的不同请求可能产生不同执行掩码，因此推理实现按层组织子批次：在第$\ell$层，收集满足$M_\ell=1$的请求并执行该Transformer块，其余请求采用恒等映射，再将计算结果写回原批次的对应位置。这种按掩码分组的方式支持批次内的混合路由，其数据收集与回写操作（gather/scatter）也是后续系统开销分析的重要组成部分。
 
-\section{主结果：多预算下的质量保持}
+\section{多预算下的任务性能分析}
 \label{sec:buddy_main_results}
+\label{sec:buddy_original_materials}
 
 \subsection{Llama3-8B与Qwen2.5-7B}
-Llama3-8B完整结果见表\ref{buddy:tab:result_llama8b}。Dense模型平均准确率为67.44；BUDDY在移除4、8、12、16个block时平均准确率分别为67.40、61.24、54.40和48.11，对应约保留99.9\%、90.8\%、80.7\%和71.3\%的Dense平均性能。在轻度稀疏下，BUDDY几乎保持完整模型平均准确率；在中高稀疏率下，其平均结果仍优于或匹配多数静态/动态基线。
+Llama3-8B的实验结果见表\ref{buddy:tab:result_llama8b}。完整模型的平均准确率为67.44；BUDDY在跳过4、8、12、16个Transformer块时分别取得67.40、61.24、54.40和48.11，对应下降0.04、6.20、13.04和19.33个百分点。在四个预算下，BUDDY的平均准确率均为表中剪枝方法的最高值，分别比次高结果高0.75、1.09、0.04和0.08个百分点。该优势在高稀疏率下较小，因而更准确的结论是：BUDDY在所测四个预算下维持了最高平均值，但随着执行层数减少仍出现持续且较大的绝对性能损失。
+\ThesisEmitTableRef{buddy:tab:result_llama8b}
 
-Qwen2.5-7B-Instruct的完整结果见表\ref{buddy:tab:result_qwen2.5}，整体趋势与Llama3-8B一致，说明框架并不依赖单一模型家族。更重要的是，BUDDY没有为四个预算维护四套独立模型，而是在同一个动态模型中通过$k$控制执行深度。这使“预算灵活性”成为模型本身的能力，而不是部署多个剪枝版本的系统策略。
+Qwen2.5-7B-Instruct的实验结果见表\ref{buddy:tab:result_qwen2.5}。完整模型的平均准确率为69.42；BUDDY在移除4、8、12、16个块时分别取得65.63、57.22、50.30和45.11，较完整模型下降3.79、12.20、19.12和24.31个百分点。四个结果均为相应预算下表中剪枝方法的最高平均值，领先次高结果0.14、0.50、0.21和0.15个百分点。与Llama3-8B相比，Qwen2.5-7B-Instruct在相同移除块数下的下降更大，但其总层数为28，四个设置对应的稀疏率也更高，不能将差异只归因于模型家族。两组结果均由各自的一套共享参数通过调整$k$获得，说明同一训练模型可以在所测试的多个预算点运行。
+\ThesisEmitTableRef{buddy:tab:result_qwen2.5}
 
 \subsection{不同模型规模与任务的扩展结果}
-表\ref{buddy:tab:result_llama2}、表\ref{buddy:tab:result_llama13b}给出了Llama2-7B和Llama1-13B上的补充结果；表\ref{buddy:tab:gsm8k_benchmark}进一步测试GSM8K推理任务。这些结果用于验证动态层排序在不同参数规模与任务类型上的可迁移性，并避免结论仅来自八个常识推理数据集。
+表\ref{buddy:tab:result_llama2}显示，Llama2-7B完整模型的平均准确率为64.36。BUDDY在12.5\%、25\%、37.5\%和50\%稀疏率下分别取得62.63、58.44、53.54和46.90，较完整模型下降1.73、5.92、10.82和17.46个百分点。在12.5\%稀疏率下，BUDDY比最高的ShortGPT低0.53个百分点；在其余三个预算下，BUDDY的平均准确率分别比次高方法高1.24、0.23和0.49个百分点。因此，Llama2-7B结果支持中高稀疏率下的动态层选择，但不支持其在每个预算上均优于静态方法。
+\ThesisEmitTableRef{buddy:tab:result_llama2}
+
+Llama1-13B的完整模型平均准确率为65.79。BUDDY在四个预算下分别取得65.67、63.68、59.81和51.85，绝对下降为0.12、2.11、5.98和13.94个百分点；前三个预算下均为表中最高平均值，在50\%稀疏率下则比ShortGPT的52.44低0.59个百分点。与Llama2-7B对应预算相比，Llama1-13B的绝对下降在四个预算下均较小，但该比较同时包含模型规模、模型版本和训练差异，只能作为这两组实验中的现象，不能单独证明模型规模越大就一定越耐受深度削减。
+\ThesisEmitTableRef{buddy:tab:result_llama13b}
+
+GSM8K结果进一步说明任务类型会改变深度削减的影响。对Llama2-7B，BUDDY移除4层和8层时的准确率为7.81和2.65，分别低于完整模型14.03的6.22和11.38个百分点；对Qwen2.5-7B-Instruct，对应结果为51.10和14.63，低于完整模型82.87的31.77和68.24个百分点。BUDDY在Llama2-7B移除4层时次于ShortGPT的8.11，在其余三个模型--预算组合中取得表中最高值。尽管相对基线占优，所有剪枝方法在GSM8K上均出现较大的绝对退化，说明常识推理基准上的平均优势不能直接外推到多步数学推理任务。
+\ThesisEmitTableRef{buddy:tab:gsm8k_benchmark}
+\FloatBarrier
 
 \section{端到端速度与系统开销}
 \label{sec:buddy_speed}
-理论删除层数需要转化为实际速度收益才具有部署意义。原论文在真实GPU环境下分别测量prefill和decode吞吐/时延，主结果见表\ref{buddy:tab:result_speed}，更完整的预算与模型组合见表\ref{buddy:tab:result_speed_full}。随着执行层数减少，BUDDY能够获得明显端到端加速；由于路由粒度是block-level Top-$k$，执行结构比token-wise多分支更加规则。
+为检验减少执行层数能否转化为实际加速，本章在GPU环境下分别测量预填充与解码阶段的端到端吞吐率。表\ref{buddy:tab:result_speed_full}显示，在12.5\%稀疏率下，Alpaca的预填充与解码加速分别为1.14倍和1.01倍，SAMSum分别为1.00倍和1.01倍，说明轻度稀疏在解码阶段几乎未带来收益。当稀疏率提高至25\%时，两数据集的预填充加速为1.39倍和1.18倍，解码加速均为1.19倍；在50\%稀疏率下，四项加速分别为1.91、1.64、1.63和1.63倍。吞吐增幅明显低于执行层数的等比例减少，且预填充与解码的收益不同。因此，层数或FLOPs下降只能描述算法预算，不能代替端到端吞吐测量。
 
-与此同时，Decision Module与Top-$k$本身并非零成本。表\ref{buddy:tab:latency_breakdown}拆分了路由额外时延：在原论文给出的A100、Llama2-7B、batch size 5、sequence length 256设置下，Decision Module约为4.58 ms（约5.67\%），按mask进行样本分组的gather/scatter约2.64 ms（约3.28\%），而主要backbone计算约64.11 ms（约79.50\%）。理论上Top-$k$本身相较大矩阵乘法开销很小，因此实际系统开销主要来自路由MLP和异构mask造成的batch grouping。与Deputy相比，BUDDY使用更粗粒度的层级决策，牺牲部分token级自由度换取更规则的执行和严格预算控制。
+同表中的基线比较显示，三种方法的加速来源并不相同。PuDDing在解码阶段的加速最高，在50\%稀疏率下达到2.07倍和2.06倍，超过BUDDY的1.64倍和1.63倍，但其预填充阶段在12.5\%和25\%稀疏率下分别为0.85、0.81倍和0.96、0.91倍，即慢于稠密模型，原因是每次生成都需要为整个请求重新选择层子集；FiRST的预填充吞吐接近稠密模型（约1.02倍），而解码阶段始终为0.84至0.85倍，未获得实际加速。相比之下，BUDDY在两个阶段均不低于稠密模型，并在预填充阶段取得四个预算下的最高加速。因此，本章方法的优势在于预填充与解码的加速同时为正，而非在单一阶段取得最高倍率。
 
-\section{路由行为与decode自适应分析}
+表\ref{buddy:tab:latency_breakdown}进一步分解运行时延。在A100、Llama2-7B、批大小为5、序列长度为256的设置下，层决策模块耗时约4.58 ms（约5.67\%），按掩码分组所需的gather/scatter操作约2.64 ms（约3.28\%），主干计算约64.11 ms（约79.50\%）。这些结果表明，即使路由器的理论计算量较小，其运行成本仍不可忽略。与Deputy的词元级多分支选择相比，BUDDY将决策粒度限制在完整Transformer块，通过减少局部选择的自由度，实现更明确的执行深度控制。
+\ThesisEmitTableRef{buddy:tab:result_speed_full}
+\ThesisEmitTableRef{buddy:tab:latency_breakdown}
+\FloatBarrier
+
+\section{路由行为与解码自适应分析}
 \label{sec:buddy_dynamic_analysis}
 
 \subsection{不同预算下的层选择模式}
-图\ref{buddy:fig:heat_map_rm4}、\ref{buddy:fig:heat_map_rm8}、\ref{buddy:fig:heat_map_rm12}和\ref{buddy:fig:heat_map_rm16}分别展示不同删除层数下的选择热图。随着预算收紧，模型并不是简单在一个固定重要性列表尾部继续删除，而会根据输入和上下文调整被保留的层集合。这与第\ref{sec:buddy_motivation}节的两项观察一致：层的价值不是固定常数。
+图\ref{buddy:fig:heat_map_rm4}、\ref{buddy:fig:heat_map_rm8}、\ref{buddy:fig:heat_map_rm12}和\ref{buddy:fig:heat_map_rm16}分别展示不同深度预算下各层的平均执行频率。部分层在多个任务中均具有较高执行频率，另一些层则经常被跳过，其余层的执行频率随任务和输入变化。这表明，动态路由既能保留不同任务共享的重要层，也能调整具有任务依赖性的计算，与第\ref{sec:buddy_motivation}节关于层重要性依赖输入的观察一致。
+\ThesisEmitFigure{buddy:fig:heat_map_rm4}
+\ThesisEmitFigure{buddy:fig:heat_map_rm8}
+\ThesisEmitFigure{buddy:fig:heat_map_rm12}
+\ThesisEmitFigure{buddy:fig:heat_map_rm16}
+\FloatBarrier
 
-\subsection{decode-time重新路由}
-图\ref{buddy:fig:sub:decode_decision_bar}对比不同decode路由策略，图\ref{buddy:fig:sub:decode_acc_bar}给出对应性能。当路由器能够利用最新上下文更新决策时，性能优于完全固定prefill mask或仅依赖局部token信息的方案。该实验直接验证KV-aware Planner并非只增加结构复杂度，而是利用了生成过程中真实存在的层重要性变化。
+\subsection{解码路径更新及其作用}
+图\ref{buddy:fig:sub:decode_decision_bar}统计不同稀疏率下解码过程中出现的执行路径数量。轻度稀疏时，路径较为稳定；在中等稀疏率下，不同路径的数量增加，说明模型会随上下文变化重新分配有限执行机会。进一步地，图\ref{buddy:fig:sub:decode_acc_bar}在SAMSum上比较两种策略：复用预填充阶段的路径，以及在每个解码步骤重新计算路径。后一种策略在ROUGE-1和ROUGE-L上表现更好，说明在相同执行层数预算下，利用最新上下文更新路径有助于提高生成质量。
+\ThesisEmitFigure{buddy:fig:sub:decode_decision_bar}
+\FloatBarrier
 
 \section{消融实验}
 \label{sec:buddy_ablation}
 
-\subsection{上下文状态与KV-aware设计}
-表\ref{buddy:tab:ablation_states}比较不同上下文信号。仅使用当前token状态虽然成本最低，但缺乏全局前缀信息；使用可复用的浅层KV上下文能够在较低开销下提升层选择质量。表\ref{buddy:tab:ablation_start_layer}进一步分析从不同起始层提取或固定上下文的影响，说明选择首层作为稳定全局信号来源兼顾了缓存完整性与计算开销。
+\subsection{上下文特征与提取位置}
+表\ref{buddy:tab:ablation_states}比较首层缓存中的键状态、值状态及二者逐元素相加三种路由输入。移除4、8和12层时，值状态的平均准确率为62.21、58.32和52.44，分别高于键状态0.09、2.61和2.34个百分点；移除16层时，键状态以45.15高于值状态的44.78。键值相加在四个预算下均未超过单独使用键或值状态。表\ref{buddy:tab:ablation_start_layer}进一步显示，第1层特征在移除4层和8层时最高，第3层特征在移除12层和16层时最高。考虑到首层始终执行且缓存覆盖完整前缀，本章采用首层值状态作为默认输入；该选择优先保证统一的缓存可用性，并不表示其在每个高稀疏预算下都取得最高准确率。
+\ThesisEmitTableRef{buddy:tab:ablation_states}
+\ThesisEmitTableRef{buddy:tab:ablation_start_layer}
+\FloatBarrier
 
 \subsection{先验指标与融合权重}
-表\ref{buddy:tab:ablation_prior}比较$\Delta$PPL、Taylor/Fisher和cosine等层先验，表\ref{buddy:tab:ablation_lambda}分析先验融合强度$\omega$。结果表明，静态先验可以稳定训练，但过强先验会抑制输入/上下文自适应，使模型退化为近似固定层排序；因此，先验应作为初始化和轻量正则，而不是替代动态评分。
+表\ref{buddy:tab:ablation_prior}比较$\Delta$PPL、Taylor/Fisher和余弦差异度等层先验。在移除4、8、12和16层时，Taylor先验的平均准确率分别为62.63、58.44、53.54和46.90，均为对应预算的最高值；相较不使用先验，增幅分别为0.42、0.12、1.10和2.12个百分点。表\ref{buddy:tab:ablation_lambda}进一步显示，$\omega=0.1$在四个预算下均取得最高值；当移除16层时，$\omega=0.5$、0.7和1.0的结果降至34.85、35.30和34.61，低于$\omega=0.1$的46.90。因而，当前实验支持将Taylor先验作为小权重辅助信号，但不支持让静态先验主导动态评分。
+\FloatBarrier
 
-\subsection{Budget Predictor行为}
-图\ref{buddy:fig:grpo_loss}--\ref{buddy:fig:grpo_result}给出了Budget Predictor训练过程，图\ref{buddy:fig:budget_predictor_acc}从任务层面分析自动预算选择。Predictor的作用不是强行将所有样本压到最低预算，而是根据式\eqref{eq:buddy_reward}在预测质量与计算成本之间学习离散策略，使简单样本倾向低预算、复杂样本保留更多层。
+\subsection{预算预测器的学习行为}
+图\ref{buddy:fig:grpo_loss}--\ref{buddy:fig:grpo_result}展示预算预测器的训练过程，损失与奖励的变化表明，所采用的GRPO目标能够在当前设置下学习离散预算策略。图\ref{buddy:fig:budget_predictor_acc}进一步给出各任务的平均执行比例、性能保留率和样本预算分布。不同任务的预算分布存在差异，同一任务内也未集中为单一预算，说明预算预测器在本文测试任务上能够依据输入调整计算量。该结果支持式\eqref{eq:buddy_reward}对质量与成本的联合优化作用，但不同任务在相近平均预算下仍可能具有不同的性能损失。
+\ThesisEmitFigure{buddy:fig:grpo_result}
+\ThesisEmitFigure{buddy:fig:budget_predictor_acc}
+\FloatBarrier
 
 \section{训练成本与工程可行性}
-原论文将训练划分为两阶段：第一阶段联合微调Decision Module与LoRA，第二阶段冻结主模型并使用GRPO训练Budget Predictor。表\ref{buddy:tab:training_cost}显示，Llama2-7B、Llama3-8B、Llama1-13B和Qwen2.5-7B主微调阶段分别约需10.46、8.26、24.93和11.21小时，Budget Predictor的GRPO阶段分别约0.90、0.82、1.49和0.78小时。相较主微调，自动预算预测的额外训练成本较小。
+\label{sec:buddy_cost}
+本章采用两阶段训练：第一阶段联合微调层决策模块与LoRA参数，第二阶段冻结主模型和层决策模块，并使用GRPO训练预算预测器。表\ref{buddy:tab:training_cost}显示，Llama2-7B、Llama3-8B、Llama1-13B和Qwen2.5-7B的主微调阶段分别需要10.46、8.26、24.93和11.21小时，预算预测器的GRPO阶段分别需要0.90、0.82、1.49和0.78小时。后者约为各自主微调时间的8.6\%、9.9\%、6.0\%和7.0\%。这些比例仅衡量训练时长，不包含生成GRPO样本、数据准备和多机通信等未计入表格的成本。
+\ThesisEmitTableRef{buddy:tab:training_cost}
 
-从理论计算量看，若Decision Module的隐藏宽度为$r$，其两层MLP对batch size $B$、序列长度$T$、隐藏维度$d$和$L-I$个候选层的FLOPs近似为
+从理论计算量看，若层决策模块的隐藏宽度为$r$，则在批大小为$B$、序列长度为$T$、隐藏维度为$d$、候选层数为$L-I$时，其两层MLP的FLOPs近似为：
 \begin{equation}
 F_{\mathrm{DM}}\approx 2BTdr+2BTr(L-I).
 \end{equation}
-对Llama-7B的示例配置$L=32,d=4096,d_c=11008,T=1024,r=32,I=2,B=1$，原论文估计$F_{\mathrm{DM}}\approx2.70\times10^8$；在$b=0.875$和$b=0.5$时，仅约占对应backbone计算的0.00285\%和0.00498\%。理论FLOPs很小，但真实时延仍受MLP launch与gather/scatter影响，因此需要同时参考表\ref{buddy:tab:latency_breakdown}的实测结果。
+以Llama-7B配置$L=32,d=4096,d_c=11008,T=1024,r=32,I=2,B=1$为例，可估计$F_{\mathrm{DM}}\approx2.70\times10^8$；在$b=0.875$和$b=0.5$时，约占对应主干计算的0.00285\%和0.00498\%。尽管理论FLOPs占比较小，实际时延仍受到MLP算子启动及gather/scatter操作影响，因此需结合表\ref{buddy:tab:latency_breakdown}的实测结果评估路由成本。
 
-从部署角度看，BUDDY只维护一套主模型权重与轻量路由模块，不需要为12.5\%、25\%、37.5\%和50\%等多个预算分别保存独立剪枝模型；预算变化通过Top-$k$的$k$值实现。这一特征尤其适合多租户或SLA分级服务场景。但与真正删除权重的静态剪枝不同，BUDDY为了允许任意层在后续step重新被选择，所有Transformer块仍需驻留GPU，因此当前方法\textbf{不会降低模型权重VRAM占用}。此外，batch内请求选择不同路径时，被跳过层的KV状态可能缺失；原论文原型使用零向量标识“未执行”状态。面向大规模服务仍需要进一步研究选择性KV共享/压缩、轻量block swapping以及batch-level path grouping等内存感知实现。
+从部署角度看，BUDDY仅需维护一套主模型权重与轻量路由模块，无需为12.5\%、25\%、37.5\%和50\%等多个预算分别保存剪枝模型；预算变化通过调整Top-$k$的$k$值实现。这种参数共享方式适用于需要提供多个计算等级的服务场景。同时，为允许被跳过的层在后续步骤重新参与计算，所有Transformer块的权重仍需驻留GPU，因此本方法不会降低单个模型的权重显存占用。此外，批次内不同请求采用不同路径时，被跳过层的KV状态可能缺失，当前实现以零向量标识未执行状态。面向大规模服务，仍需进一步研究选择性KV共享与压缩、轻量层换入换出及批次内路径分组等显存感知机制。
+\FloatBarrier
 
-\section{与Deputy及全文主线的关系}
+\section{局部计算选择与全局深度控制的适用边界}
 \label{sec:buddy_connection}
-Deputy与BUDDY都属于在线动态推理，但其控制变量和约束形式不同。Deputy决定\textbf{局部模块采用何种计算强度}，粒度为token$\times$module，并用full/low-rank/skip提供更连续的质量--效率折衷；BUDDY决定\textbf{给定全局预算后哪些Transformer块获得执行机会}，粒度为context$\times$layer，并通过确定性Top-$k$提供严格执行层数保证。前者强调细粒度计算替代，后者强调全局资源调度。
-
-由此，本文四项工作形成完整递进：BSLoRA回答低秩参数\textbf{如何共享}，LaRA回答有限低秩容量\textbf{如何分配}，Deputy回答在线推理时计算\textbf{如何选择}，BUDDY最终回答多预算服务环境下网络深度\textbf{如何全局调度}。资源管理的决策时机从训练/部署前逐渐延伸到prefill和每个decode阶段，决策对象也从参数扩展到层、词元与全局计算路径。
-
-\section{原论文完整图表与补充实验}
-\label{sec:buddy_original_materials}
-为完整保留本项工作的原始实验，本节按原论文及其附录顺序收入所有有效图表，包括能力对比表、两项动机观察、整体框架、Llama3/Qwen主结果、速度实验、decode动态分析、上下文/先验/融合消融，以及Llama2、Llama1-13B、GSM8K、不同预算层选择、GRPO训练曲线和Budget Predictor分析。初稿阶段保留原论文英文图注和表头中的原始术语，便于与发表版本逐项核对；博士论文定稿时可统一翻译图注并保留必要英文缩写。
-
-\input{body/graduate/materials/buddy_floats}
+在线动态推理可以在局部模块和全局深度两个粒度上配置计算资源。词元$\times$模块粒度的局部选择以完整计算、低秩近似或跳过为动作，适合刻画细粒度计算需求，但主要控制分支比例或平均开销；上下文$\times$层粒度的全局选择则在明确的总预算下分配执行机会，通过确定性Top-$k$直接约束执行层数。两种粒度分别强调运行时的局部适应性与请求级的全局可控性，不能由其中一种简单替代另一种。在式\eqref{eq:thesis_resource_allocation}中，二者的区别体现为约束的形式与作用域：Deputy以$Q-\boldsymbol\lambda^{\top}\mathbf C$形式的软约束控制各层的平均分支比例，BUDDY则以$\mathbf C(\mathbf a;\mathbf z)\preceq\mathbf B$形式的硬约束限定单个请求的执行层数。两者分别适用于追求平均效率与需要可预测计算等级的服务场景。
 
 \section{本章小结}
-本章提出BUDDY多预算动态深度路由框架。针对层重要性随输入和自回归上下文变化的现象，BUDDY使用Decision Module对候选中间层进行上下文条件排序，并通过确定性Top-$k$在单个请求层面严格满足计算预算；KV-aware Planner复用首层KV cache构造全局上下文，使层集合可以在decode过程中动态更新；Budget Predictor进一步在用户未指定预算时通过GRPO自动选择性能--成本折衷。实验表明，单个BUDDY模型能够覆盖多个深度预算，并在不同模型、任务和稀疏率下取得具有竞争力的性能，同时获得实际端到端加速。至此，本文完成了从参数共享、容量分配、局部计算选择到全局预算调度的多粒度自适应资源管理链条。
+本章面向多预算服务中的请求级执行深度控制，以及解码路径随上下文变化而更新的问题，提出BUDDY动态深度路由方法。层决策模块根据当前上下文排序候选层，并通过确定性Top-$k$控制执行层数；KV感知规划器复用首层缓存更新解码路径；预算预测器则在未指定预算时选择离散计算等级。在Llama3-8B和Qwen2.5-7B-Instruct的四个测试预算下，BUDDY均取得所比较剪枝方法中的最高平均准确率，其中Llama3-8B跳过12.5\%层时平均准确率为67.40，与完整模型的67.44基本持平；在Llama2-7B与Llama1-13B上，BUDDY在8个模型--预算组合中的6个取得最高平均准确率。端到端测试中，BUDDY在预填充与解码两个阶段的加速均不低于稠密模型，50\%稀疏率下预填充与解码加速最高分别达到1.91倍和1.64倍。路由开销、权重驻留与KV管理等工程约束见第\ref{sec:buddy_speed}节与第\ref{sec:buddy_cost}节。
+
+从式\eqref{eq:thesis_resource_allocation}的视角看，BUDDY将Deputy的局部软约束提升为请求级全局硬约束，使同一组模型参数能够在多个计算预算之间切换。至此，本文的四项研究完成了由部署前参数配置到运行时计算调度、由局部配置到全局预算的递进。

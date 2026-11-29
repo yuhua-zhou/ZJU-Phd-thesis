@@ -1,18 +1,38 @@
-% 第3章（BSLoRA）的图、表与算法环境。
+% Auto-migrated figures/tables/algorithms from the original Overleaf project.
 % Captions are retained close to the paper version in this first full-content migration.
 
+% ---- bslora source 03_background.tex, block 01 (figure) ----
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/bslora/motivation.pdf}
+    \caption[LoRA参数的层内与层间相似性分析]{The entropy similarity \citep{lin2024MLP} of LoRA parameters for each module within the same layer (top) and across different layers (bottom). It shows that different modules within the same layer exhibit high entropy similarity, and this high similarity is also present across different layers. This indicates that LoRA parameters have a significant degree of redundancy.}
+    \label{bslora:fig:motivation}
+\end{figure}
 
+% ---- bslora source 04_method.tex, block 02 (figure*) ----
+\begin{figure}[!t]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/bslora/overview.pdf}
+    \caption[BSLoRA总体框架]{An overview of BSLoRA. The LoRA weights are decomposed into three sub-LoRA weights: $local$ learns module-specific information, $intra$ capture the shared features within the same transformer block, and $inter$ learns the global information to interact with each module. The shape transformation enables the shared weights adaptive to different shapes of modules. By combining $local$, $intra$, and $inter$, the model can learn both local and global information during fine-tuning, so that improves the performance and generalizability.}
+    \label{bslora:fig:overview}
+\end{figure}
+
+% ---- bslora source 04_method.tex, block 03 (figure*) ----
+\begin{figure}[!tbh]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/bslora/shape_transformation.pdf}
+    \caption[三种共享权重形状变换方法]{Three methods for shape transformation: (a) Slice Sharing, slices parameters from a large shared trainable parameters; (b) Gate Transformation, an input gate and an output gate transforms input dimension and output dimension to match the shape of shared parameters, and they are implemented by one-rank decomposition; (c) Kronecker Extension, a module-specific kernel are used to extend the shared weights into target shape through the Kronecker Product.}
+    \label{bslora:fig:transformation}
+\end{figure}
 
 % ---- bslora source 05_evaluation.tex, block 04 (table*) ----
 \begin{table}[t]
 \centering
-\caption[Llama系列模型的常识推理结果]{BSLoRA 与基线方法在 Llama 1-7B 和 Llama 1-13B 上的常识推理基准零样本评测结果。表中列出了各方法的可训练参数量（\# params）及其占比。
+\caption[Llama-7B常识推理主结果]{Results of Zero-shot performance on Llama 1-7B, Llama 3-8B, and Llama 1-13B in BSLoRA and baselines on Commonsense Reasoning benchmark. We report the number of trainable parameters (\# params) and the corresponding ratio for each method. 
 }
-% \caption[Llama系列模型的常识推理结果]{BSLoRA 与基线方法在 Llama 1-7B、Llama 3-8B 和 Llama 1-13B 上的常识推理基准零样本评测结果。表中列出了各方法的可训练参数量（\# params）及其占比。
-% }
 \label{bslora:tab:commonsense_reasoing_7b}
 \resizebox{\linewidth}{!}{
-\begin{tabular}{cl|rc|ccccccccc}
+\begin{tabular}{cl|R{1.3cm}c|ccccccccc}
     \toprule
      & Methods & \# params & ratio & OBQA & ARC-c & HellaSwag & ARC-e & PIQA & WinoG. & BoolQ & SIQA & Avg. \\
 
@@ -29,17 +49,17 @@
      & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}8.22M  & \cellcolor{skyblue}0.12\%  & \cellcolor{skyblue}45.20 & \cellcolor{skyblue}\underline{47.27} & \cellcolor{skyblue}\textbf{77.47} & \cellcolor{skyblue}77.06 & \cellcolor{skyblue}80.14 & \cellcolor{skyblue}70.17 & \cellcolor{skyblue}\textbf{78.93} & \cellcolor{skyblue}\underline{48.93} & \cellcolor{skyblue}\underline{65.64} \\
      & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}3.66M  & \cellcolor{skyblue}0.05\%  & \cellcolor{skyblue}45.40 & \cellcolor{skyblue}\textbf{47.87} & \cellcolor{skyblue}77.32 & \cellcolor{skyblue}\textbf{77.57} & \cellcolor{skyblue}80.20 & \cellcolor{skyblue}\underline{70.24} & \cellcolor{skyblue}77.52 & \cellcolor{skyblue}48.62 & \cellcolor{skyblue}65.59 \\
 
-    %  \midrule
-    %  \multirow{6}{*}{\rotatebox{90}{Llama 3-8B}} 
-    %  & LoRA$_{r=8}$      & 14.16M & 0.18\% & \underline{46.20} & \textbf{57.34} & \textbf{80.04} & \underline{82.95} & 81.88 & 73.72 & 82.32 & 48.67 & 72.42 \\
-    %  & VeRA$_{r=64}$     & 0.80M  & 0.01\% & 45.00 & 54.01 & 79.27 & 80.51 & 81.23 & 73.32 & 81.07 & 47.34 & 70.96 \\
-    %  & VB-LoRA$_{r=4}$   & 2.51M  & 0.03\% & \textbf{46.40} & 56.06 & 79.85 & 81.27 & 81.39 & \underline{74.51} & 81.62 & 46.93 & 71.66 \\
-    %  & ShareLoRA$_{r=8}$ & 8.06M  & 0.11\%  & 45.60 & 56.57 & 79.89 & 82.79 & \underline{81.99} & 73.80 & 82.69 & 48.46 & 72.31 \\
-    %  & Tied-LoRA$_{r=8}$ & 0.44M  & 0.01\%  & 45.00 & 53.16 & 79.17 & 80.09 & 80.85 & 73.24 & 81.07 & 47.24 & 70.69 \\
+     \midrule
+     \multirow{6}{*}{\rotatebox{90}{Llama 3-8B}} 
+     & LoRA$_{r=8}$      & 14.16M & 0.18\% & \underline{46.20} & \textbf{57.34} & \textbf{80.04} & \underline{82.95} & 81.88 & 73.72 & 82.32 & 48.67 & 72.42 \\
+     & VeRA$_{r=64}$     & 0.80M  & 0.01\% & 45.00 & 54.01 & 79.27 & 80.51 & 81.23 & 73.32 & 81.07 & 47.34 & 70.96 \\
+     & VB-LoRA$_{r=4}$   & 2.51M  & 0.03\% & \textbf{46.40} & 56.06 & 79.85 & 81.27 & 81.39 & \underline{74.51} & 81.62 & 46.93 & 71.66 \\
+     & ShareLoRA$_{r=8}$ & 8.06M  & 0.11\%  & 45.60 & 56.57 & 79.89 & 82.79 & \underline{81.99} & 73.80 & 82.69 & 48.46 & 72.31 \\
+     & Tied-LoRA$_{r=8}$ & 0.44M  & 0.01\%  & 45.00 & 53.16 & 79.17 & 80.09 & 80.85 & 73.24 & 81.07 & 47.24 & 70.69 \\
      
-    %  & \cellcolor{skyblue}BSLoRA (SS) & \cellcolor{skyblue}7.67M  & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}\textbf{46.40} & \cellcolor{skyblue}\underline{57.17} & \cellcolor{skyblue}\underline{79.96} & \cellcolor{skyblue}\underline{82.95} & \cellcolor{skyblue}\underline{81.94} & \cellcolor{skyblue}\textbf{74.74} & \cellcolor{skyblue}\textbf{83.09} & \cellcolor{skyblue}\textbf{49.03} & \cellcolor{skyblue}\textbf{72.70}  \\
-    %  & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}8.03M  & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}46.20 & \cellcolor{skyblue}56.83 & \cellcolor{skyblue}79.89 & \cellcolor{skyblue}82.87 & \cellcolor{skyblue} 81.94 & \cellcolor{skyblue}\underline{74.27} & \cellcolor{skyblue}\underline{82.97} & \cellcolor{skyblue}48.36 & \cellcolor{skyblue}\underline{72.45} \\
-    %  & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}3.83M  & \cellcolor{skyblue}0.05\% & \cellcolor{skyblue}\textbf{46.40} & \cellcolor{skyblue}56.57 & \cellcolor{skyblue}\textbf{80.04} & \cellcolor{skyblue}\textbf{83.08} & \cellcolor{skyblue}\textbf{82.15} & \cellcolor{skyblue}73.64 & \cellcolor{skyblue}82.60 & \cellcolor{skyblue}\underline{48.98} & \cellcolor{skyblue}72.44 \\
+     & \cellcolor{skyblue}BSLoRA (SS) & \cellcolor{skyblue}7.67M  & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}\textbf{46.40} & \cellcolor{skyblue}\underline{57.17} & \cellcolor{skyblue}\underline{79.96} & \cellcolor{skyblue}\underline{82.95} & \cellcolor{skyblue}\underline{81.94} & \cellcolor{skyblue}\textbf{74.74} & \cellcolor{skyblue}\textbf{83.09} & \cellcolor{skyblue}\textbf{49.03} & \cellcolor{skyblue}\textbf{72.70}  \\
+     & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}8.03M  & \cellcolor{skyblue}0.10\% & \cellcolor{skyblue}46.20 & \cellcolor{skyblue}56.83 & \cellcolor{skyblue}79.89 & \cellcolor{skyblue}82.87 & \cellcolor{skyblue} 81.94 & \cellcolor{skyblue}\underline{74.27} & \cellcolor{skyblue}\underline{82.97} & \cellcolor{skyblue}48.36 & \cellcolor{skyblue}\underline{72.45} \\
+     & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}3.83M  & \cellcolor{skyblue}0.05\% & \cellcolor{skyblue}\textbf{46.40} & \cellcolor{skyblue}56.57 & \cellcolor{skyblue}\textbf{80.04} & \cellcolor{skyblue}\textbf{83.08} & \cellcolor{skyblue}\textbf{82.15} & \cellcolor{skyblue}73.64 & \cellcolor{skyblue}82.60 & \cellcolor{skyblue}\underline{48.98} & \cellcolor{skyblue}72.44 \\
 
      \midrule
      \multirow{6}{*}{\rotatebox{90}{Llama 1-13B}} 
@@ -50,7 +70,7 @@
      & Tied-LoRA$_{r=8}$ & 0.55M  & 0.01\%  & 44.80 & 47.87 & 79.08 & 77.40 & 80.25 & \textbf{72.85} & 77.92 & 56.65 & 65.85 \\
      
      & \cellcolor{skyblue}BSLoRA (SS) & \cellcolor{skyblue}10.13M  & \cellcolor{skyblue}0.08\%  & \cellcolor{skyblue}45.80 & \cellcolor{skyblue}51.28 & \cellcolor{skyblue}80.11 & \cellcolor{skyblue}\underline{79.21} & \cellcolor{skyblue}\underline{80.74} & \cellcolor{skyblue}\underline{72.69} & \cellcolor{skyblue}\textbf{81.59} & \cellcolor{skyblue}\textbf{49.13} & \cellcolor{skyblue}\textbf{67.57} \\
-     & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}12.14M & \cellcolor{skyblue}0.09\%  & \cellcolor{skyblue}\underline{46.00} & \cellcolor{skyblue}51.02 & \cellcolor{skyblue}80.11 & \cellcolor{skyblue}\underline{79.04} & \cellcolor{skyblue}\textbf{80.90} & \cellcolor{skyblue}72.53 & \cellcolor{skyblue}80.95 & \cellcolor{skyblue}48.72 & \cellcolor{skyblue}67.41 \\
+     & \cellcolor{skyblue}BSLoRA (GT) & \cellcolor{skyblue}12.14M & \cellcolor{skyblue}0.9\%  & \cellcolor{skyblue}\underline{46.00} & \cellcolor{skyblue}51.02 & \cellcolor{skyblue}80.11 & \cellcolor{skyblue}\underline{79.04} & \cellcolor{skyblue}\textbf{80.90} & \cellcolor{skyblue}72.53 & \cellcolor{skyblue}80.95 & \cellcolor{skyblue}48.72 & \cellcolor{skyblue}67.41 \\
      & \cellcolor{skyblue}BSLoRA (KE) & \cellcolor{skyblue}5.94M & \cellcolor{skyblue}0.05\%  & \cellcolor{skyblue}45.00 & \cellcolor{skyblue}\textbf{51.79} & \cellcolor{skyblue}80.32 & \cellcolor{skyblue}\underline{79.21} & \cellcolor{skyblue}\underline{80.74} & \cellcolor{skyblue}\textbf{72.85} & \cellcolor{skyblue}80.83 & \cellcolor{skyblue}48.93 & \cellcolor{skyblue}67.46 \\
      
     \bottomrule
@@ -60,7 +80,7 @@
 % ---- bslora source 05_evaluation.tex, block 05 (table*) ----
 \begin{table}[!t]
 \centering
-\caption[Alpaca指令微调后的MMLU结果]{BSLoRA 与基线方法在 Llama 1-7B、Llama 3-8B 和 Llama 1-13B 上的 MMLU 基准零样本和五样本评测结果。表中列出了各方法的可训练参数量（\# params）及其占比。
+\caption[Alpaca指令微调后的MMLU结果]{Results of zero-shot and five-shot performance on Llama 1-7B, Llama 3-8B, and Llama 1-13B in BSLoRA and baselines on MMLU benchmark. We report the number of trainable parameters (\# params) and the corresponding ratio for each method. 
 }
 \label{bslora:tab:instruct}
 \resizebox{\linewidth}{!}{
@@ -113,56 +133,59 @@
 % ---- bslora source 05_evaluation.tex, block 06 (figure*) ----
 \begin{figure}[htb]
     \centering
-    \includegraphics[width=\linewidth]{body/graduate/figures/bslora/comprehensive2.pdf}
-    \caption[BSLoRA秩、贡献与扩展分析]{BSLoRA 分析。（a）\textbf{秩分析}：不同形状变换方法下的最终有效秩；（b）\textbf{贡献分析}：共享权重与局部权重的不同贡献；（c）\textbf{扩展分析}：不同共享权重尺寸和核尺寸下的秩扩展效果。}
+    \includegraphics[width=0.8\linewidth]{body/graduate/figures/bslora/comprehensive2.pdf}
+    \caption[BSLoRA秩、贡献与扩展分析]{Analysis. (a) \textbf{Rank Analysis}: the final rank benefit from different Shape Transformation methods. (b) \textbf{Contribution Analysis}: the different contribution across the sharing weights and local weights. (c) \textbf{Extension Analysis}: the rank extension analysis for different shape of share weights' size and kernel size.}
     \label{bslora:fig:comprehensive}
 \end{figure}
 
-% ---- bslora source 05_evaluation.tex, blocks 07-08 (tables) ----
+% ---- bslora source 05_evaluation.tex, block 07 (table) ----
 \begin{table}[h]
-  \centering
-  \begin{minipage}[t]{0.48\linewidth}
-    \centering
-    \vspace{0pt}
-    \caption[门控变换共享权重规模分析]{门控变换（GT）的共享权重规模}
-    \label{bslora:tab:gate_share_size}
-    \resizebox{\linewidth}{!}{
-    \begin{tabular}{c|cc|cc}
-      \toprule
-      Shared Size & \# params & raito & MMLU & GSM8K \\
-      \midrule
-      512  & 7.62M & 0.11\% & \textbf{36.03} & 10.54 \\
-      1,024 & 8.22M & 0.12\% & 35.61 & 10.77 \\
-      2,048 & 9.44M & 0.13\% & 34.70 & \textbf{11.90} \\
-      \bottomrule
-    \end{tabular}
-    }
-  \end{minipage}%
-  \hfill
-  \begin{minipage}[t]{0.48\linewidth}
-    \centering
-    \vspace{0pt}
-    \caption[克罗内克扩展共享权重规模分析]{克罗内克扩展（KE）的共享权重规模}
-    \label{bslora:tab:kernel_share_size}
-    \resizebox{\linewidth}{!}{
-    \begin{tabular}{c|cc|cc}
-      \toprule
-      Shared Size & \# params & raito & MMLU & GSM8K \\
-      \midrule
-      64  & 4.07M & 0.06\% & 36.47 & 10.84 \\
-      128 & 3.82M & 0.05\% & 35.34 & \textbf{11.98} \\
-      256 & 3.72M & 0.05\% & \textbf{37.01} & 11.22 \\
-      \bottomrule
-    \end{tabular}
-    }
-  \end{minipage}
+\centering
+\caption[Gate Transformation共享权重规模分析]{Size of Shared weights of GT}
+\label{bslora:tab:gate_share_size}
+\resizebox{0.8\linewidth}{!}{
+\begin{tabular}{c|cc|cc}
+  \toprule
+  Shared Size & \# params & raito & MMLU & GSM8K \\
+  \midrule
+  512  & 7.62M & 0.11\% & \textbf{36.03} & 10.54 \\
+  1,024 & 8.22M & 0.12\% & 35.61 & 10.77 \\ 
+  2,048 & 9.44M & 0.13\% & 34.70 & \textbf{11.90} \\
+  \bottomrule
+\end{tabular}
+}
+\end{table}%
+
+% ---- bslora source 05_evaluation.tex, block 08 (table) ----
+\begin{table}[h]
+\centering
+\caption[Kronecker Extension核规模分析]{Size of Shared weights of KE}
+\label{bslora:tab:kernel_share_size}
+\resizebox{0.8\linewidth}{!}{
+\begin{tabular}{c|cc|cc}
+  \toprule
+  Shared Size & \# params & raito & MMLU & GSM8K \\
+  \midrule
+  64  & 4.07M & 0.06\% & 36.47 & 10.84 \\
+  128 & 3.82M & 0.05\% & 35.34 & \textbf{11.98} \\
+  256 & 3.72M & 0.05\% & \textbf{37.01} & 11.22 \\
+  \bottomrule
+\end{tabular}
+}
 \end{table}
 
+% ---- bslora source appendix.tex, block 09 (figure) ----
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/bslora/motivation2.pdf}
+    \caption[共享组合的初步实验]{The entropy similarity of LoRA parameters for each module within the same layer (left) and across different layers (right). It shows that different modules within the same layer exhibit high entropy similarity, and this high similarity is also present across different layers. This indicates that LoRA parameters have a significant degree of redundancy.}
+    \label{bslora:fig:motivation2}
+\end{figure}
 
 % ---- bslora source appendix.tex, block 10 (table*) ----
 \begin{table}[h]
 \centering
-\caption[不同LoRA共享组合的初步结果]{在 Alpaca 50K\citep{taori2023stanford} 上进行指令微调后，在 MMLU\citep{hendrycks2021mmlu} 和 GSM8K\citep{cobbe2021gsm8k} 上的评测结果。\textbf{粗体}表示最佳结果。}
+\caption[不同LoRA共享组合的初步结果]{Performance on instruction tuning with Alpaca 50K \citep{taori2023stanford}, evaluated with MMLU \citep{hendrycks2021measuring} and GSM8K \citep{cobbe2021gsm8k}. \textbf{Boldface} indicates the best performance.}
 \label{bslora:tab:motivation}
 \begin{tabular}{l|ccc|cc|cc}
     \toprule
@@ -184,75 +207,108 @@
 \end{table}
 
 % ---- bslora source appendix.tex, block 11 (algorithm) ----
-\begin{algorithm}[p]
-\caption[切片共享算法]{切片共享（SS）的初始化与前向计算}
+\begin{algorithm}[htb]
+\caption[Slice Sharing算法]{Pseudocode of Slice Sharing.}
 \label{bslora:alg:slice_sharing}
+\renewcommand{\algorithmicrequire}{\textbf{Input:}}
+\renewcommand{\algorithmicensure}{\textbf{Output:}}
 \begin{algorithmic}[1]
-    \REQUIRE 共享秩 $r$，目标模块集合，当前模块输入 $\boldsymbol{x}$
-    \ENSURE 当前模块的共享分量输出 $\boldsymbol{y}_s$
-    \algstage{共享参数初始化（训练前执行一次）}
-    \STATE $d_{im},d_{om}\leftarrow$ 目标模块集合中的最大输入、输出维度
-    \STATE $\boldsymbol{A}_s\in\mathbb{R}^{r\times d_{im}}\leftarrow$ 正态随机初始化
-    \STATE $\boldsymbol{B}_s\in\mathbb{R}^{d_{om}\times r}\leftarrow$ 零初始化
-    \algstage{前向计算（训练与推理阶段）}
-    \STATE $d_i,d_o\leftarrow$ 当前模块的输入、输出维度
-    \STATE $\Delta\boldsymbol{W}_s\leftarrow\boldsymbol{B}_s[:d_o,:]\boldsymbol{A}_s[:,:d_i]$
-    \STATE $\boldsymbol{y}_s\leftarrow\Delta\boldsymbol{W}_s\boldsymbol{x}$
-    \RETURN $\boldsymbol{y}_s$
+    \REQUIRE The rank of shared weights $r$ and the input $\boldsymbol{x}$;
+    \ENSURE The output calculated by shared weights;
+   
+    \STATE {\textit{\# Initialize the Shared weights:}}
+    \STATE mdin, mdout $\leftarrow$ Find max InFeatures and OutFeatures across all modules;
+    \STATE $\boldsymbol{A} \in \mathbb{R}^{r \times mdin} \leftarrow$ Normal Randomly Initialization;
+    \STATE $\boldsymbol{B} \in \mathbb{R}^{mdout \times r} \leftarrow$ Zero Initialization;
+
+    \STATE
+    \STATE \textit{\# Training and Inference Stage:}
+    \STATE din, dout $\leftarrow$ InFeatures and OutFeatures of current module;
+    \STATE $\Delta \boldsymbol{W}$ $\leftarrow$ $ \boldsymbol{B}[:dout, :] \boldsymbol{A}[:, :din]$
+    \STATE result $\leftarrow$  $\Delta \boldsymbol{W} \boldsymbol{x}$
+    
+    \STATE
+    \RETURN result
 \end{algorithmic}
 \end{algorithm}
 
 % ---- bslora source appendix.tex, block 12 (algorithm) ----
-\begin{algorithm}[p]
-\caption[门控变换算法]{门控变换（GT）的初始化与前向计算}
+\begin{algorithm}[htb]
+\caption[Gate Transformation算法]{Pseudocode of Gate Transformation.}
 \label{bslora:alg:gate_transformation}
+\renewcommand{\algorithmicrequire}{\textbf{Input:}}
+\renewcommand{\algorithmicensure}{\textbf{Output:}}
 \begin{algorithmic}[1]
-    \REQUIRE 共享秩 $r$，共享核心输入、输出维度 $d_{is},d_{os}$，当前模块输入 $\boldsymbol{x}$
-    \ENSURE 当前模块的共享分量输出 $\boldsymbol{y}_s$
-    \algstage{共享参数初始化（训练前执行一次）}
-    \STATE $\boldsymbol{A}_s\in\mathbb{R}^{r\times d_{is}}\leftarrow$ 正态随机初始化
-    \STATE $\boldsymbol{B}_s\in\mathbb{R}^{d_{os}\times r}\leftarrow$ 零初始化
-    \algstage{模块门参数初始化（训练前对各模块执行一次）}
-    \STATE $d_i,d_o\leftarrow$ 当前模块的输入、输出维度
-    \STATE $\boldsymbol{G}_{id}\in\mathbb{R}^{1\times d_i},\ \boldsymbol{G}_{iu}\in\mathbb{R}^{d_{is}\times1}\leftarrow$ 均匀随机初始化
-    \STATE $\boldsymbol{G}_{od}\in\mathbb{R}^{1\times d_{os}},\ \boldsymbol{G}_{ou}\in\mathbb{R}^{d_o\times1}\leftarrow$ 均匀随机初始化
-    \algstage{前向计算（训练与推理阶段）}
-    \STATE $\boldsymbol{G}_i\leftarrow\boldsymbol{G}_{iu}\boldsymbol{G}_{id},\quad\boldsymbol{G}_o\leftarrow\boldsymbol{G}_{ou}\boldsymbol{G}_{od}$
-    \STATE $\Delta\boldsymbol{W}_s\leftarrow\boldsymbol{G}_o\boldsymbol{B}_s\boldsymbol{A}_s\boldsymbol{G}_i$
-    \STATE $\boldsymbol{y}_s\leftarrow\Delta\boldsymbol{W}_s\boldsymbol{x}$
-    \RETURN $\boldsymbol{y}_s$
+    \REQUIRE The rank of shared weights $r$ and the input $\boldsymbol{x}$;
+    \ENSURE The output calculated by shared Weights;
+   
+    \STATE \textit{\# Initialize the Shared Weights:}
+    \STATE dins, douts $\leftarrow$ InFeatures and OutFeatures of shared weights;
+    \STATE $\boldsymbol{A}_s \in \mathbb{R}^{r \times dins} \leftarrow$ Normal Randomly Initialization;
+    \STATE $\boldsymbol{B}_s \in \mathbb{R}^{douts \times r} \leftarrow$ Zero Initialization;
+
+    \STATE
+    \STATE \textit{\# Initialize Gate weights:}
+    \STATE din, dout $\leftarrow$ InFeatures and OutFeatures of current module;
+    \STATE $\boldsymbol{G}_{id} \in \mathbb{R}^{1 \times din} \leftarrow$ Uniform Randomly Initialization;
+    \STATE $\boldsymbol{G}_{iu} \in \mathbb{R}^{dins \times 1} \leftarrow$ Uniform Randomly Initialization;
+    \STATE $\boldsymbol{G}_{od} \in \mathbb{R}^{1 \times douts} \leftarrow$ Uniform Randomly Initialization;
+    \STATE $\boldsymbol{G}_{ou} \in \mathbb{R}^{dout \times 1} \leftarrow$ Uniform Randomly Initialization;
+
+    \STATE
+    \STATE \textit{\# Training and Inference Stage:}
+    \STATE $\boldsymbol{G}_i \in \mathbb{R}^{dins \times din} \leftarrow \boldsymbol{G}_{iu} \boldsymbol{G}_{id}$;
+    \STATE $\boldsymbol{G}_o \in \mathbb{R}^{dout \times douts} \leftarrow$ $\boldsymbol{G}_{ou} \boldsymbol{G}_{od}$;
+    \STATE $\Delta \boldsymbol{W} \leftarrow \boldsymbol{G}_o \boldsymbol{B}_s \boldsymbol{A}_s \boldsymbol{G}_i$
+    \STATE result $\leftarrow \Delta \boldsymbol{W} \boldsymbol{x}$
+    
+    \STATE
+    \RETURN result
 \end{algorithmic}
 \end{algorithm}
 
 % ---- bslora source appendix.tex, block 13 (algorithm) ----
-\begin{algorithm}[p]
-\caption[克罗内克扩展算法]{克罗内克扩展（KE）的初始化与前向计算}
+\begin{algorithm}[htb]
+\caption[Kronecker Extension算法]{Pseudocode of Kronecker Extension.}
 \label{bslora:alg:kronecker_extension}
+\renewcommand{\algorithmicrequire}{\textbf{Input:}}
+\renewcommand{\algorithmicensure}{\textbf{Output:}}
 \begin{algorithmic}[1]
-    \REQUIRE 共享秩 $r$，共享核心输入、输出维度 $d_{is},d_{os}$，当前模块输入 $\boldsymbol{x}$
-    \ENSURE 当前模块的共享分量输出 $\boldsymbol{y}_s$
-    \algstage{共享参数初始化（训练前执行一次）}
-    \STATE $\boldsymbol{A}_s\in\mathbb{R}^{r\times d_{is}}\leftarrow$ 正态随机初始化
-    \STATE $\boldsymbol{B}_s\in\mathbb{R}^{d_{os}\times r}\leftarrow$ 零初始化
-    \algstage{模块核参数初始化（训练前对各模块执行一次）}
-    \STATE $d_i,d_o\leftarrow$ 当前模块的输入、输出维度
-    \STATE $k_a\leftarrow d_i/d_{is},\quad k_b\leftarrow d_o/d_{os}$（共享核心维度须整除对应目标维度）
-    \STATE $\boldsymbol{K}_A\in\mathbb{R}^{1\times k_a},\ \boldsymbol{K}_B\in\mathbb{R}^{k_b\times1}\leftarrow$ 均匀随机初始化
-    \algstage{前向计算（训练与推理阶段）}
-    \STATE $\boldsymbol{A}\leftarrow\boldsymbol{K}_A\otimes\boldsymbol{A}_s,\quad\boldsymbol{B}\leftarrow\boldsymbol{K}_B\otimes\boldsymbol{B}_s$
-    \STATE $\Delta\boldsymbol{W}_s\leftarrow\boldsymbol{B}\boldsymbol{A}$
-    \STATE $\boldsymbol{y}_s\leftarrow\Delta\boldsymbol{W}_s\boldsymbol{x}$
-    \RETURN $\boldsymbol{y}_s$
+    \REQUIRE The rank of shared weights $r$ and the input $\boldsymbol{x}$;
+    \ENSURE The output calculated by shared weights;
+    
+    \STATE \textit{\# Initialize the Shared Weights:}
+    \STATE dins, douts $\leftarrow$ InFeatures and OutFeatures of shared weights;
+    \STATE $\boldsymbol{A}_s \in \mathbb{R}^{r \times dins}$ $\leftarrow$ Normal Randomly Initialization;
+    \STATE $\boldsymbol{B}_s \in \mathbb{R}^{douts \times r}$ $\leftarrow$ Zero Initialization;
+
+    \STATE
+    \STATE \textit{\# Initialize Kernel weights:}
+    \STATE din, dout $\leftarrow$ InFeatures and OutFeatures of current module;
+    \STATE $k_a$ $\leftarrow$ dins // r;
+    \STATE $k_b$ $\leftarrow$ douts // r;
+    \STATE $\boldsymbol{K}_{A} \in \mathbb{R}^{1 \times k_a}$ $\leftarrow$ Uniform Randomly Initialization;
+    \STATE $\boldsymbol{K}_{B} \in \mathbb{R}^{k_b \times 1}$ $\leftarrow$ Uniform Randomly Initialization;
+
+    \STATE
+    \STATE \textit{\# Training and Inference Stage:}
+    \STATE $\boldsymbol{A} \in \mathbb{R}^{r \times d_i} \leftarrow \boldsymbol{K}_{A} \otimes \boldsymbol{A}_{s}$;
+    \STATE $\boldsymbol{B} \in \mathbb{R}^{d_o \times r} \leftarrow \boldsymbol{K}_{B} \otimes \boldsymbol{B}_{s}$;
+    \STATE $\Delta \boldsymbol{W} \leftarrow \boldsymbol{B} \boldsymbol{A}$
+    \STATE result $\leftarrow$ $\Delta W \boldsymbol{x}$
+     
+    \STATE
+    \RETURN result
 \end{algorithmic}
 \end{algorithm}
 
 % ---- bslora source appendix.tex, block 14 (table*) ----
 \begin{table}[!h]
 \centering
-\caption[FLAN-V2微调后的常识推理结果]{使用 FLAN-V2 微调后，BSLoRA 与基线方法在 Llama 3-8B 上的常识推理基准零样本评测结果。表中列出了各方法的可训练参数量（\# params）及其占比。}
+\caption[FLAN-V2扩展实验]{Results of Zero-shot performance on Llama 3-8B, in BSLoRA and baselines on Commonsense Reasoning benchmark. We report the number of trainable parameters (\# params) and the corresponding ratio for each method.}
 \label{bslora:tab:commonsense_reasoing_flanv2}
 \resizebox{\linewidth}{!}{
-\begin{tabular}{cl|rc|ccccccccc}
+\begin{tabular}{cl|R{1.3cm}c|ccccccccc}
     \toprule
      & Methods & \# params & ratio & OBQA & ARC-c & HellaSwag & ARC-e & PIQA & WinoG. & BoolQ & SIQA & Avg. \\
     \midrule
@@ -276,9 +332,9 @@
 % ---- bslora source appendix.tex, block 15 (table) ----
 \begin{table}[h]
   \centering
-  \begin{minipage}[b]{0.28\linewidth}
+  \begin{minipage}[t]{0.28\linewidth}
     \centering
-    \caption[切片共享切分位置消融]{切片共享的切分位置}
+    \caption[Slice Sharing切分位置消融]{Split Position}
     \label{bslora:tab:split_position}
     \resizebox{\linewidth}{!}{
     \begin{tabular}{l|cc}
@@ -290,12 +346,12 @@
       Center & \textbf{36.58} & \textbf{11.14} \\
       \bottomrule
     \end{tabular}
-    }\par\vspace{0pt}
+    }
   \end{minipage}%
   \hfill
-  \begin{minipage}[b]{0.33\linewidth}
+  \begin{minipage}[t]{0.33\linewidth}
     \centering
-    \caption[门控变换初始化消融]{门控变换的门参数初始化}
+    \caption[Gate Transformation初始化消融]{Gate Initialization}
     \label{bslora:tab:gate_initialization}
     \resizebox{\linewidth}{!}{
     \begin{tabular}{l|cc}
@@ -307,12 +363,13 @@
       Ones          & NAN & NAN \\
       \bottomrule
     \end{tabular}
-    }\par\vspace{0pt}
+    }
+    
   \end{minipage}%
   \hfill
-  \begin{minipage}[b]{0.33\linewidth}
+  \begin{minipage}[t]{0.33\linewidth}
     \centering
-    \caption[克罗内克扩展初始化消融]{克罗内克扩展的核参数初始化}
+    \caption[Kronecker Extension初始化消融]{Kernel Initialization}
     \label{bslora:tab:kernel_initialization}
     \resizebox{\linewidth}{!}{
     \begin{tabular}{l|cc}
@@ -324,14 +381,15 @@
       Ones          & \textbf{35.84} & 11.14 \\
       \bottomrule
     \end{tabular}
-    }\par\vspace{0pt}
+    }
+    
   \end{minipage}%
 \end{table}
 
 % ---- bslora source appendix.tex, block 16 (table*) ----
 \begin{table}[!h]
 \centering
-\caption[联合共享秩配置分析]{BSLoRA（KE）在不同秩配置下的评测结果。\textbf{粗体}表示相应指标的最佳结果，\underline{下划线}表示次优结果。}
+\caption[联合共享rank配置分析]{Different configurations of ranks for our BSLoRA (KE). \textbf{Boldface} denotes the best results in terms of the corresponding metrics, and \underline{underline} means the second-best performance.}
 \label{bslora:tab:rank_combination}
 \resizebox{\linewidth}{!}{
 \begin{tabular}{c|c|cccccccccccc}
@@ -365,7 +423,7 @@
 % ---- bslora source appendix.tex, block 17 (table*) ----
 \begin{table}[!hbt]
 \centering
-\caption[单独共享秩配置分析]{BSLoRA 在不同秩配置下的评测结果。\textbf{粗体}表示相应指标的最佳结果，\underline{下划线}表示次优结果。}
+\caption[单独共享rank配置分析]{Different configurations of ranks for our BSLoRA. \textbf{Boldface} denotes the best results in terms of the corresponding metrics, and \underline{underline} means the second-best performance.}
 \label{bslora:tab:rank_combination_individual}
 \resizebox{\linewidth}{!}{
 \begin{tabular}{c|c|c|ccccccccccc}
@@ -410,7 +468,7 @@
 % ---- bslora source appendix.tex, block 18 (table*) ----
 \begin{table}[!h]
 \centering
-\caption[BSLoRA模块放置位置分析]{BSLoRA 在不同模块放置位置下的评测结果。\textbf{粗体}表示相应指标的最佳结果，\underline{下划线}表示次优结果。}
+\caption[BSLoRA模块放置位置分析]{Different placement of modules for BSLoRA. \textbf{Boldface} denotes the best results in terms of the corresponding metrics, and \underline{underline} means the second-best performance.}
 \label{bslora:tab:placement_analysis}
 \resizebox{\linewidth}{!}{
 \begin{tabular}{c|c|cccccccccccc}
@@ -437,3 +495,4 @@
 \end{tabular}
 }
 \end{table}
+
