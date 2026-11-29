@@ -24,7 +24,12 @@ out/
 debug.log
 
 # OneDrive 冲突副本
-*-DESKTOP-*
+# 注意：*-DESKTOP-FPLDJ00.tex / .bib 当前是论文的最新修订版，
+# 尚未改名覆盖旧稿，因此必须纳入版本管理，不能忽略。
+# 改名完成后可恢复为 *-DESKTOP-* 的忽略规则。
+*-DESKTOP-*.pdf
+*-DESKTOP-*.json
+*-DESKTOP-*.gz
 
 # 编辑器
 .vscode/

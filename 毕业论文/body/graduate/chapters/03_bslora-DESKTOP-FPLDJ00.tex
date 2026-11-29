@@ -1,0 +1,268 @@
+\chapter{面向多任务部署的多粒度低秩参数共享方法}
+\label{chap:bslora}
+\ThesisCollectFloats{bslora}
+\ThesisFigureAlias{bslora:fig:comprehensive}{1}
+\ThesisTableAlias{bslora:tab:commonsense_reasoing_7b}{1}
+\ThesisTableAlias{bslora:tab:instruct}{2}
+\ThesisTableAlias{bslora:tab:gate_share_size}{3}
+\ThesisTableAlias{bslora:tab:kernel_share_size}{3}
+\ThesisTableAlias{bslora:tab:motivation}{4}
+\ThesisTableAlias{bslora:tab:commonsense_reasoing_flanv2}{5}
+\ThesisTableAlias{bslora:tab:split_position}{6}
+\ThesisTableAlias{bslora:tab:gate_initialization}{6}
+\ThesisTableAlias{bslora:tab:kernel_initialization}{6}
+\ThesisTableAlias{bslora:tab:rank_combination}{7}
+\ThesisTableAlias{bslora:tab:rank_combination_individual}{8}
+\ThesisTableAlias{bslora:tab:placement_analysis}{9}
+
+\section{引言}
+大语言模型的高效适配既需要降低单任务训练开销，也需要控制多任务部署时的适配器资源需求。当同一基础模型需要长期服务大量下游任务时，为每个任务保存一套独立的低秩适配器，会使适配参数规模随任务数量近似线性增长。LoRA\cite{hu2022lora}通过低秩矩阵$A$和$B$近似全参数更新，降低单任务微调成本，但适配器的显存占用、存储和加载开销仍会随模型规模与任务数量增加。在大规模多任务部署情景下，当基础模型规模、LoRA秩和同时驻留的任务数量较大时，适配器存储与传输开销可能达到较高水平，因而成为部署中的重要约束\cite{sheng2024slora,wang2024prolora}。
+
+现有工作已经从共享随机基、绑定低秩矩阵、共享向量库等角度验证LoRA参数仍具有进一步压缩空间，如VeRA\cite{kopiczko2024vera}、Tied-LoRA\cite{renduchintala2024tiedlora}、ShareLoRA\cite{song2024sharelora}与VB-LoRA\cite{li2024vblora}。然而，简单的全局共享容易牺牲模块特异性，而仅在局部范围共享又不能充分利用跨层重复结构。因此，本章研究适配参数的共享范围及其表达能力，目标是在保留模块局部表示的同时，通过层内与跨层参数复用降低适配器规模。
+
+针对这一问题，本文提出多粒度低秩参数共享方法BSLoRA\cite{zhou2025bslora}。方法设计遵循“识别潜在冗余—验证共享边界—构造共享结构”的逻辑。首先，通过LoRA更新矩阵及其激活的相似性分析，判断层内与跨层是否存在可复用的统计结构；由于统计相关性不能直接说明共享后仍能保持任务性能，随后分别施加层内共享和跨层共享约束进行对照。初步实验表明，单独共享虽能压缩参数，却会因缺少模块特异表示而造成性能下降；在共享分量之外保留私有分量后，部分配置能够以更少参数恢复或超过无共享基线。基于这一证据，本文将低秩更新分解为模块私有、层内共享和跨层共享三个分量。进一步地，当共享范围由形状一致的注意力投影扩展到维度不同的注意力与前馈网络模块时，参数形状不一致成为新的约束，因此依次设计切片共享、门控变换和Kronecker扩展三种形状变换机制。最后通过任务准确率、可训练参数量、有效秩及组件消融实验，分别检验共享结构的压缩收益、表达能力与适用边界。
+
+在第\ref{sec:thesis_framework}节的统一框架下，本章对应式\eqref{eq:thesis_resource_allocation}的第一个实例：以模块与层结构$(\mathcal M,l,m)$为状态，以模块私有、层内共享与跨层共享三类低秩分量的组织方式为动作，以任务特定适配参数的成本$C_{\mathrm{param}}$为主要约束，在减少参数的同时保持适配质量$Q$。
+
+\section{LoRA基础与多任务部署中的参数冗余}
+\subsection{低秩适配}
+对于预训练权重$W\in\mathbb{R}^{n\times m}$，LoRA保持$W$冻结，仅学习低秩增量$\Delta W$：
+\begin{equation}
+\Delta W = BA,\qquad A\in\mathbb{R}^{r\times m},\quad B\in\mathbb{R}^{n\times r},
+\end{equation}
+其中$r\ll\min(m,n)$。前向传播为：
+\begin{equation}
+f(x)=(W+\Delta W)x=Wx+BAx.
+\end{equation}
+因此，原本$nm$量级的可训练参数被降低到$r(m+n)$。实际训练中常将$A$初始化为小方差随机矩阵、$B$初始化为零矩阵，使微调初始时模型与预训练模型保持一致。LoRA已成为参数高效微调的重要基础，并衍生出QLoRA\cite{dettmers2023qlora}、DoRA\cite{liu2024dora}、MoRA\cite{jiang2024mora}等多种扩展。
+
+标准LoRA分别为不同线性模块和不同Transformer层维护独立的$A/B$矩阵。这种参数组织便于实现，但没有显式利用模块间可能存在的低秩更新共性，在多任务服务中也会累积较大的适配器存储开销。为减少重复参数，本文考察低秩更新中的结构相关性，并据此设计跨模块、跨层的共享方式。
+
+\subsection{基于信息熵和互信息的冗余量化}
+
+本文采用基于信息熵与互信息的相似性度量，考察同一模型不同模块之间的LoRA参数冗余。具体地，使用$r=64$的LoRA微调Llama-7B，并从各目标模块中提取$\Delta W$。对于特征集合$F$，其信息熵定义为：
+\begin{equation}
+H(F)=-\int p(f)\log p(f)\,df,\qquad f\in F.
+\end{equation}
+直接估计高维特征的概率分布较困难，因此按照已有工作\cite{guan2019towards,sirignano2020mean,sun2022entropy}，将中间特征近似为高斯分布$F\sim\mathcal{N}(\mu,\sigma^2)$，则有：
+\begin{equation}
+\begin{aligned}
+H(F)&=-\mathbb{E}[\log \mathcal{N}(\mu,\sigma^2)]\\
+&=\log(\sigma)+\frac{1}{2}\log(2\pi)+\frac{1}{2}.
+\end{aligned}
+\end{equation}
+对于两组权重或激活$X$与$Y$，互信息为：
+\begin{equation}
+I(X;Y)=H(X)+H(Y)-H(X,Y),
+\end{equation}
+并进一步归一化为相对互信息：
+\begin{equation}
+\mathrm{RMI}(X,Y)=\frac{I(X;Y)}{\min(H(X),H(Y))}.
+\end{equation}
+为描述相关程度，本文将RMI大于0.8的情形记为高度结构相关，0.5--0.8记为中等结构相关，小于等于0.5记为弱相关。RMI刻画的是给定估计方式下的统计关联，而非参数语义或任务贡献，因而本节仅据此识别可能的共享空间，不将其直接作为共享有效性的结论。
+
+图\ref{bslora:fig:motivation}与图\ref{bslora:fig:motivation2}分别给出LoRA更新参数与相应模块激活的相似性结果。同一Transformer层内的不同模块具有较高相关性，不同层之间也呈现相似模式，为在层内和跨层两个作用域复用低秩参数提供了统计依据。为区分“存在相关结构”与“共享后仍保持任务性能”这两个问题，下一节进一步通过显式共享实验检验压缩收益及共享约束带来的表达损失。
+
+% ---- bslora source 03_background.tex, block 01 (figure) ----
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/bslora/motivation.pdf}
+    \caption[LoRA参数的层内与层间相似性分析]{同一层内不同模块（左）及不同层之间（右）的LoRA参数熵相似性\citep{lin2024MLP}。层内与跨层均出现较高相似性，为LoRA参数可能存在可复用结构提供统计证据。}
+    \label{bslora:fig:motivation}
+\end{figure}
+
+% ---- bslora source appendix.tex, block 09 (figure) ----
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/bslora/motivation2.pdf}
+    \caption[模块激活的层内与层间相似性补充分析]{同一层内不同模块（左）及不同层之间（右）的激活熵相似性。激活结果与参数相似性呈现一致趋势，为层内与跨层共享提供补充依据。}
+    \label{bslora:fig:motivation2}
+\end{figure}
+
+\subsection{参数共享的初步验证}
+基于上述观察，本文在Llama 1-7B上构造层内共享、跨层共享及其与私有参数联合的初步配置，使用Alpaca 50K完成指令微调，并在MMLU和GSM8K上评测，结果如表\ref{bslora:tab:motivation}所示。该实验首先将适配范围限定于形状一致的注意力$q$、$v$投影，以分别考察共享作用域的影响，避免不同模块的维度适配干扰共享机制本身的比较。
+
+首先，在不保留模块私有参数的条件下，分别验证层内与跨层共享。无共享LoRA采用秩8，包含4.19M个可训练参数，在MMLU和GSM8K上的结果分别为35.12和10.84。仅采用秩8的层内共享时，参数量降至2.10M，两项结果分别降至34.23和10.54；仅采用秩8的跨层共享时，参数量进一步降至0.07M，但两项结果也降至32.20和10.08。两种共享范围均能减少参数，跨层共享的压缩程度更高，同时带来更明显的性能损失。这说明，共享参数可以复用部分更新方向，但完全取消模块私有表示会形成过强的约束。
+
+\ThesisEmitTableRef{bslora:tab:motivation}
+\FloatBarrier
+
+随后，本文在共享分量之外引入较小的模块私有分量。私有秩4与层内共享秩4的联合配置使用3.14M个参数，MMLU结果恢复至34.63，GSM8K达到10.92，超过无共享基线；私有秩4与跨层共享秩4的联合配置使用2.13M个参数，两项结果分别恢复至35.00和10.54。进一步联合私有、层内共享与跨层共享三个分量，分别设置秩为4、2、2时，参数量为2.64M，MMLU达到35.89，高于无共享LoRA的35.12；但GSM8K为10.08，仍低于基线。因此，联合配置的收益具有任务差异，较少参数与更高性能可以在部分设置下同时实现，但并非所有任务都由同一配置取得最优结果。
+
+这些结果为多粒度共享提供了两方面依据：层内与跨层更新均具有可压缩空间，模块私有参数则有助于补偿共享约束造成的局部表达损失。在此基础上，本文提出BSLoRA，将三种作用域的低秩分量并行组合，并分别配置其容量，以兼顾参数复用与模块特异性。
+
+\section{BSLoRA总体设计}
+
+% ---- bslora source 04_method.tex, block 02 (figure*) ----
+\begin{figure}[!t]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/bslora/overview.pdf}
+    \caption[BSLoRA总体框架]{BSLoRA 总体框架。LoRA 权重分解为三个子 LoRA 权重分量：$local$ 学习模块特有的信息，$intra$ 捕获同一 Transformer 块内的共享特征，$inter$ 学习与各模块交互的全局信息。形状变换使共享权重能够适配不同形状的模块。通过结合 $local$、$intra$ 和 $inter$，模型能够在微调过程中同时复用共享信息并保留模块特异表示。}
+    \label{bslora:fig:overview}
+\end{figure}
+
+\subsection{多粒度参数共享}
+BSLoRA在概念上将每个目标模块的LoRA更新拆解为三组并行的低秩分量：
+\begin{equation}
+\Delta W=\Delta W_{\mathrm{local}}+\Delta W_{\mathrm{intra}}+\Delta W_{\mathrm{inter}}.
+\end{equation}
+由于层内和跨层共享矩阵与当前目标模块的输入/输出维度未必一致，实际模块级更新需要显式包含形状变换。对第$l$层第$m$个模块，更完整的统一形式为：
+\begin{equation}
+\label{eq:bslora_forward}
+\Delta W_{l,m}
+=B^{\mathrm{loc}}_{l,m}A^{\mathrm{loc}}_{l,m}
++\mathcal T^{\mathrm{intra}}_{l,m}\!\left(B^{\mathrm{intra}}_lA^{\mathrm{intra}}_l\right)
++\mathcal T^{\mathrm{inter}}_{l,m}\!\left(B^{\mathrm{inter}}A^{\mathrm{inter}}\right),
+\end{equation}
+其中$\mathcal T^{\mathrm{intra}}_{l,m}$和$\mathcal T^{\mathrm{inter}}_{l,m}$分别将共享更新映射到当前模块的目标形状；下一节给出SS、GT和KE三类具体实现。前向传播为$f_{l,m}(x)=(W_{l,m}+\Delta W_{l,m})x$。
+三类分量分别承担不同作用域的信息建模：
+\begin{itemize}
+    \item \textbf{模块私有分量（local）：}与标准LoRA相同，仅属于当前线性模块，用于保留模块特异性；
+    \item \textbf{层内共享分量（intra-layer）：}在同一个Transformer层内部共享，使注意力与前馈网络中的多个线性模块共同学习层内共性；
+    \item \textbf{跨层共享分量（inter-layer）：}在不同Transformer层之间共享，用于学习可跨层复用的低秩方向。
+\end{itemize}
+三组秩分别记为$r_{local}$、$r_{intra}$和$r_{inter}$。BSLoRA可为共享分量配置较高的秩，使多个模块共同使用这部分容量，同时以较小的私有分量保留模块特异信息。图\ref{bslora:fig:overview}给出了BSLoRA的整体结构。
+
+\subsection{共享范围与表达能力}
+在相同秩及变换配置下，仅采用跨层共享可减少独立参数，但会使各层更新受到同一共享核心的约束；仅采用私有分量则退化为标准LoRA。BSLoRA通过组合三类分量，构建由模块局部到全模型的层次化表示。式\eqref{eq:bslora_forward}包含共享作用域和模块形状适配两个要素：前者限定参数的复用范围，后者实现共享更新到异构模块的映射。三类分量的容量比例由任务实验和消融分析确定，参数相似性本身不能直接给出最优配置。
+
+
+
+\section{面向异构模块的形状变换}
+
+% ---- bslora source 04_method.tex, block 03 (figure*) ----
+\begin{figure}[!tbh]
+    \centering
+    \includegraphics[width=\linewidth]{body/graduate/figures/bslora/shape_transformation.pdf}
+    \caption[三种共享权重形状变换方法]{三种共享权重形状变换方法：（a）切片共享（Slice Sharing，SS），从较大的共享可训练参数中截取所需参数；（b）门控变换（Gate Transformation，GT），通过输入门和输出门变换输入、输出维度，以匹配共享参数的形状，两个门均采用秩一分解实现；（c）克罗内克扩展（Kronecker Extension，KE），利用模块专属的核，通过克罗内克积将共享权重扩展至目标形状。}
+    \label{bslora:fig:transformation}
+\end{figure}
+
+上述初步实验仅在形状一致的注意力$q$、$v$投影之间共享参数，可直接复用相同尺寸的低秩矩阵。当适配范围扩展至更多注意力投影与前馈网络时，目标模块的输入、输出维度不再一致；Llama 3-8B采用的分组查询注意力（GQA）还会改变键和值投影的形状。因此，将多粒度共享应用于这些模块，需要将同一共享核心映射到不同的目标维度。图\ref{bslora:fig:transformation}给出了三种变换方案：SS通过切片直接匹配维度，GT进一步解决共享核心仅被部分模块完整利用的问题，KE则针对低秩门控的表达限制，以模块相关的核实现维度扩展。实际配置为共享分量选择其中一种方案，并通过实验比较其参数开销与任务表现。
+
+\subsection{切片共享}
+切片共享（Slice Sharing，SS）首先根据所有目标模块确定最大的输入维度$d_{im}$和输出维度$d_{om}$，建立共享矩阵：
+\begin{equation}
+A_s\in\mathbb{R}^{r\times d_{im}},\qquad B_s\in\mathbb{R}^{d_{om}\times r}.
+\end{equation}
+对于当前目标模块的输入/输出维度$d_i,d_o$，仅取对应切片：
+\begin{equation}
+\Delta W=B_s[:d_o,:]A_s[:,:d_i].
+\end{equation}
+该方法无需额外变换参数，实现较为简单。本文进一步比较左上、右下和中心切片方式，其中中心切片在本文测试的MMLU和GSM8K指标上取得较高结果。然而，切片只能让目标模块使用共享矩阵的一部分：公共区域参与所有模块的更新，超出小模块形状的区域仅由较大模块使用，因此不同区域的参数更新频率和复用范围存在差异。共享核心的尺寸也需要容纳最大的目标模块。为使不同形状的模块都能使用同一完整共享核心，并解除核心尺寸对最大模块维度的依赖，下面引入可学习的输入、输出映射。
+
+\subsection{门控变换}
+门控变换（Gate Transformation，GT）通过输入门将目标模块的输入投影至共享核心的输入空间，经共享矩阵计算后，再通过输出门映射至目标模块的输出空间。这样，各模块不再仅截取共享参数的局部区域，而是通过各自的映射使用同一完整核心。若共享矩阵$W_s=B_sA_s$，则：
+\begin{equation}
+\Delta W=G_oW_sG_i.
+\end{equation}
+直接学习完整$G_i$和$G_o$会引入较多模块专属参数，削弱参数共享带来的压缩收益。因此，本文将两个门进一步进行秩一分解：
+\begin{equation}
+\label{eq:bslora_gate}
+\Delta W=(G_{ou}G_{od})(B_sA_s)(G_{iu}G_{id}).
+\end{equation}
+其中$G_{id}\in\mathbb{R}^{1\times d_i}$和$G_{iu}\in\mathbb{R}^{d_s\times 1}$完成输入维度压缩与扩展，$G_{od}$和$G_{ou}$以同样方式完成输出映射。GT使共享核心可以设为独立于目标模块的固定尺寸，并通过小规模门参数适配不同模块。消融实验表明，共享核心尺寸会影响参数量和任务表现；过小会限制共享表示，过大又提高门参数开销。同时，秩一分解虽然减少了门参数，却使输入和输出均经过低维瓶颈，限制共享更新的有效秩。因此，还需要考察不依赖两侧秩一投影的维度适配方式。
+
+\subsection{Kronecker扩展}
+为避免GT的两侧低维投影，可以将较小的共享矩阵沿目标维度复制并组合。然而，直接拼接相同副本缺少模块相关的变化，仍会限制表达能力。为此，本文设计Kronecker扩展（Kronecker Extension，KE）：通过模块专属的小规模核，对共享矩阵的各个副本施加可学习的系数，在保留共享结构的同时实现差异化扩展。对于$X\in\mathbb{R}^{m\times n}$和$Y\in\mathbb{R}^{p\times q}$，Kronecker积$X\otimes Y\in\mathbb{R}^{mp\times nq}$。BSLoRA为每个模块维护小规模核$K_A,K_B$，并将共享矩阵扩展为：
+\begin{equation}
+\label{eq:bslora_ke}
+\Delta W=(K_B\otimes B_s)(K_A\otimes A_s).
+\end{equation}
+其中$K_B\in\mathbb{R}^{k\times1}$，$K_A\in\mathbb{R}^{1\times k}$。通过选择与目标维度相匹配的核心尺寸和扩展倍数，KE将共享矩阵扩展为当前模块所需的形状。模块专属的核使不同模块能够对共享结构进行不同的组合，而不必将输入、输出先压缩至秩一空间。在本章配置中，KE引入的参数较少，同时保持了接近SS的有效秩。对共享矩阵和模块核尺寸的进一步比较表明，适当增大共享核心并配合较小模块核，可以在任务准确率与参数规模之间取得较好的平衡。三种变换分别侧重实现简洁性、维度映射灵活性以及参数量与表达能力的平衡，其效果由后续实验比较。
+
+\subsection{三种变换的算法实现}
+\label{sec:bslora_original_materials}
+算法\ref{bslora:alg:slice_sharing}、算法\ref{bslora:alg:gate_transformation}和算法\ref{bslora:alg:kronecker_extension}分别给出SS、GT和KE的实现。每个算法展示一个共享分量的初始化和前向计算：采用层内共享时，同一层内的目标模块复用一组核心；采用跨层共享时，不同层的目标模块复用同一组核心。门控参数或Kronecker核按模块初始化，随后将该模块对应的共享输出与其他共享分量及私有分量的输出相加。
+
+SS公式和伪代码以左上切片说明维度匹配过程；采用中心切片时，需要根据核心与目标模块的尺寸差设置切片起始偏移。KE则要求共享核心的尺寸与目标维度满足相应的整除关系，再分别确定输入和输出方向的扩展倍数。三种实现均保持预训练权重冻结，可以使用标准参数高效微调流程完成训练。
+\ThesisEmitAlgorithm{1}
+\ThesisEmitAlgorithm{2}
+\ThesisEmitAlgorithm{3}
+\FloatBarrier
+
+\section{参数规模与有效秩分析}
+\subsection{参数规模}
+设模型包含$L$个Transformer层，每层有$M$个目标模块，隐藏维度近似为$d$。标准LoRA在统一秩$r$下的参数量约为：
+\begin{equation}
+P_{LoRA}\approx 2LMdr.
+\end{equation}
+BSLoRA的模块私有参数量为：
+\begin{equation}
+P_{local}\approx 2LMdr_{local},
+\end{equation}
+在共享核心尺寸与秩固定时，层内共享参数量只随$L$增长，跨层共享核心的参数量则不随层数和模块数增长。形状变换还会引入模块相关参数，实际压缩率因而取决于核心尺寸、分量秩及目标模块配置。上述结构分析说明，共享能够减少不同模块对独立低秩矩阵的重复存储；当部署更多任务适配器时，单个适配器的参数节省可进一步累积为总存储量的降低。
+
+\subsection{有效秩}
+将低秩更新分解为多个并行分量后，其矩阵秩仍受各分量秩的约束。根据：
+\begin{equation}
+\operatorname{rank}(A+B)\leq\operatorname{rank}(A)+\operatorname{rank}(B),
+\end{equation}
+多个子分量叠加后的有效秩上界由各分量秩之和决定。本文将私有、层内共享与跨层共享分量的秩分别设为2、4和16，并测量更新矩阵的实际秩：SS基本达到理论上界22，KE的平均秩约为21.53，而GT受到秩一门的投影约束，有效秩更接近私有分量的秩加2。因此，形状变换不仅影响参数量，也会改变最终更新矩阵的可达表示维度。图\ref{bslora:fig:comprehensive}的（a）部分给出了三种形状变换对最终有效秩的影响。
+\ThesisEmitFigure{bslora:fig:comprehensive}
+\FloatBarrier
+
+\section{实验设置与主要结果}
+\subsection{模型、数据集与评价指标}
+实验使用Llama 1-7B、Llama 1-13B与Llama 3-8B，并分别采用Alpaca 50K\cite{taori2023stanford}和FLAN-V2\cite{chung2022flanv2}构造独立的指令微调设置。其中，三个模型均在Alpaca 50K上微调，并进行常识推理与MMLU评测；FLAN-V2设置使用其中的思维链任务微调Llama 3-8B，随后评测常识推理能力。两组设置不混合训练语料，后者用于检验更换指令数据后的方法表现。
+
+评测任务沿用第\ref{sec:common_benchmark}节所述的统一基准与评测口径：常识推理覆盖BoolQ、PIQA、HellaSwag、WinoGrande、ARC-Easy/ARC-Challenge、OpenBookQA和SocialIQA八个数据集；此外使用MMLU考察知识与多任务理解能力，并在初步验证和消融实验中使用GSM8K评估数学推理。以下按照评测任务组织结果，常识推理部分分别报告两种微调语料的结果，MMLU部分报告Alpaca 50K微调后的结果。
+
+基线包括标准LoRA，以及VeRA、VB-LoRA、ShareLoRA和Tied-LoRA等参数高效适配方法。评价重点包括各任务准确率、平均准确率、可训练参数数量及相对于标准LoRA的参数比例。软件环境基于PyTorch 2.1.2、Transformers 4.41.0、PEFT 0.11.1与CUDA 12.4，硬件包括32GB V100和80GB A100。
+
+\subsection{主结果：常识推理}
+表\ref{bslora:tab:commonsense_reasoing_7b}比较了三个Llama模型在Alpaca 50K微调后的常识推理结果。在Llama 1-7B上，标准LoRA使用14.02M个可训练参数，平均准确率为65.24；SS、GT和KE分别使用7.03M、8.22M和3.66M个参数，平均准确率为65.63、65.64和65.59。三种变换将参数量减少41.4\%--73.9\%，同时将平均准确率提高0.35--0.40个百分点。在Llama 3-8B上，SS以7.67M个参数取得72.70，较14.16M参数的LoRA高0.28个百分点；KE仅使用3.83M个参数，平均准确率为72.44，与LoRA的72.42基本相当。在Llama 1-13B上，SS以10.13M个参数取得67.57，较21.95M参数的LoRA高0.05个百分点；KE使用5.94M个参数取得67.46，较LoRA低0.06个百分点。由此可见，三个模型上的参数量均减少41.4\%--73.9\%；准确率变化则随模型与形状变换而不同。
+
+任务级结果进一步说明这种差异。在Llama 1-7B上，三种变换中的最佳结果相对LoRA在OBQA、ARC-E和SIQA上分别提高1.40、1.10和1.18个百分点；在Llama 3-8B上，SS在WinoGrande、BoolQ和SIQA上分别提高1.02、0.77和0.36个百分点，但在ARC-C和HellaSwag上分别低0.17和0.08个百分点。因此，BSLoRA的主要结论是以更少参数保持总体性能，并非对所有任务均产生一致增益。
+\ThesisEmitTableRef{bslora:tab:commonsense_reasoing_7b}
+
+表\ref{bslora:tab:commonsense_reasoing_flanv2}给出了Llama 3-8B在FLAN-V2微调后的常识推理结果。在同一微调语料下，标准LoRA的平均准确率为67.91，SS、GT和KE分别达到68.79、68.72和68.83。其中，KE使用3.83M个可训练参数，少于SS的7.67M和GT的8.03M，并取得表中最高的平均准确率。该结果说明，在所测试的Llama 3-8B设置中，更换指令微调语料后，多粒度共享仍能在减少适配参数的同时改善常识推理表现。
+\ThesisEmitTableRef{bslora:tab:commonsense_reasoing_flanv2}
+\FloatBarrier
+
+\subsection{主结果：MMLU}
+表\ref{bslora:tab:instruct}报告Alpaca 50K微调后的MMLU零样本与五样本结果。在Llama 1-7B上，SS分别达到38.12和38.98，较标准LoRA提高2.50和1.83个百分点，同时将参数量由14.02M降至7.03M。在Llama 3-8B上，零样本设置的最佳结果为SS的64.45，较LoRA高1.01个百分点；五样本设置的最佳结果为GT的66.18，较LoRA高0.17个百分点。在Llama 1-13B上，KE以5.94M个参数取得48.07和48.43，分别较使用21.95M参数的LoRA高0.64和0.04个百分点。与此同时，GT在Llama 1-13B的两种设置及KE在Llama 3-8B的五样本设置中低于LoRA，说明压缩后的性能仍取决于共享形式与模型结构的匹配程度。
+
+按本文采用的汇总指标定义，BSLoRA相对标准LoRA在常识推理和MMLU上的平均相对提升分别约为0.33\%和2.08\%；这里的百分比表示相对变化率，而不是准确率百分点。以表\ref{bslora:tab:instruct}中保留两位小数的结果直接计算，各模型及样本设置下的最佳BSLoRA结果较LoRA的平均绝对增量约为1.03个百分点，对应约2.08\%的相对提升。该汇总指标与上述逐模型差异共同说明：多粒度共享能够提高总体参数效率，但不能据此推断每个模型、任务或形状变换均取得相同幅度的增益。
+\ThesisEmitTableRef{bslora:tab:instruct}
+\FloatBarrier
+
+\section{消融与进一步分析}
+\subsection{共享核心尺寸与初始化}
+GT和KE都引入可配置的共享核心尺寸。表\ref{bslora:tab:gate_share_size}显示，GT的共享尺寸由512增至2048时，参数量由7.62M增至9.44M，MMLU由36.03降至34.70，而GSM8K由10.54升至11.90；共享尺寸增大并未使两项指标同步改善。本文选择1024作为参数量与两项任务结果之间的折中配置。表\ref{bslora:tab:kernel_share_size}中，KE的共享尺寸由64增至256时，参数量由4.07M降至3.72M；尺寸256取得最高MMLU结果37.01，而尺寸128取得最高GSM8K结果11.98。本文据此采用256作为默认值，侧重较低参数量与MMLU表现，同时不将其解释为所有任务上的统一最优尺寸。
+\ThesisEmitTableRef{bslora:tab:gate_share_size}
+
+在所测试的配置中，SS采用中心切片时在MMLU和GSM8K上分别取得36.58和11.14，均高于左上与右下切片。GT采用Kaiming均匀初始化时取得36.36和11.90，优于Kaiming正态初始化的36.09和10.31；全1初始化出现数值异常，说明门参数初始化会直接影响训练稳定性。KE不存在同时支配两项指标的初始化方式：全1初始化的MMLU最高（35.84），Kaiming正态初始化的GSM8K最高（12.05）。具体结果见表\ref{bslora:tab:split_position}、表\ref{bslora:tab:gate_initialization}和表\ref{bslora:tab:kernel_initialization}。
+\ThesisEmitTableRef{bslora:tab:split_position}
+\FloatBarrier
+
+\subsection{分量秩配置分析}
+本文分别改变私有、层内共享和跨层共享分量的秩，并固定其余两个分量，以考察容量配置的影响。表\ref{bslora:tab:rank_combination}中，改变私有秩时平均准确率位于65.30--65.43之间，改变层内共享秩时位于65.29--65.42之间，改变跨层共享秩时位于65.26--65.42之间，均未随秩增大呈现单调改善。默认配置$(r_{local},r_{intra},r_{inter})=(2,4,16)$取得65.42，与各组最优值接近，说明较小私有分量与较高共享分量能够维持总体性能，但现有结果不足以推出适用于所有任务的固定比例。三类分量的容量仍需结合模型与任务验证，不能仅由共享范围或参数相似性确定。
+\ThesisEmitTableRef{bslora:tab:rank_combination}
+\FloatBarrier
+
+\subsection{组件贡献与扩展形式}
+为分析各分量的独立贡献，本文分别仅保留一个低秩分量进行对照实验。实验结果显示，私有分量与层内共享分量在不同任务上的相对优势并不一致；联合私有与共享分量后，各任务结果的波动得到一定缓解。不同任务对各分量的偏好表明，共享容量的需求具有任务差异，固定的分量比例未必适用于所有任务。单独改变层内或跨层共享秩的结果见表\ref{bslora:tab:rank_combination_individual}。
+\ThesisEmitTableRef{bslora:tab:rank_combination_individual}
+
+对于KE，本文进一步改变共享核心与模块核的形状，比较$r\_1$、$1\_r$及更高常数维度。实验显示，将固定维度从1提高到2能够增加表达能力，但同时改变参数效率；不同形状在不同指标上各有优势，在本文测试指标的平均结果中，默认$r\_1$取得较高结果。
+图\ref{bslora:fig:comprehensive}的（b）和（c）部分分别汇总了组件贡献与扩展效果。
+\FloatBarrier
+
+\subsection{目标模块选择}
+表\ref{bslora:tab:placement_analysis}比较了仅在注意力模块、仅在前馈网络以及同时在两类模块中应用BSLoRA的结果。三种放置方式的总体结果分别为69.09、69.01和69.25，同时适配注意力与前馈网络的结果最高，但相对仅适配注意力模块仅提高0.16个百分点。该对照支持在本章配置中联合适配两类模块，也说明目标模块选择会影响共享收益；由于差异较小，不能据此直接推断注意力与前馈网络各自的冗余程度。
+\ThesisEmitTableRef{bslora:tab:placement_analysis}
+\FloatBarrier
+
+\section{多LoRA部署与系统讨论}
+BSLoRA通过调整参数组织减少单个任务适配器的规模，可与S-LoRA等多适配器服务系统\cite{sheng2024slora}配合使用。S-LoRA通过统一GPU缓冲、CPU--GPU分页和异构请求批处理降低多LoRA服务开销，而BSLoRA减少每个任务需要保存和传输的适配参数。从系统设计看，较小的适配器有望降低分页和任务切换的数据搬运量；形状一致的共享核心便于组织批量矩阵运算；层内与跨层共享核心也可考虑常驻GPU，仅按需分页模块私有分量。这些方案尚需联合实现和端到端测量，本章的参数压缩结果不能直接等同于服务吞吐量或时延收益。
+
+上述方法以参数共享减少适配器资源需求，基础模型的密集推理路径仍保持不变。其适用性取决于模块之间的可复用结构，以及私有分量对局部差异的补偿能力。当前三类分量的秩仍需预先指定，尚未根据各层状态自动确定；因此，在参数组织之外，还需要研究有限低秩容量在不同结构位置之间的分配。
+
+\section{本章小结}
+本章从LoRA更新的层内与跨层相关性出发，通过显式共享对照进一步确认：共享分量可以压缩重复参数，但完全取消模块私有表示会造成任务性能损失。基于这一证据，本文提出BSLoRA，将模块私有、层内共享和跨层共享分量并行组合，并以SS、GT和KE解决异构模块的形状适配问题。在三个Llama模型上，BSLoRA将可训练参数减少41.4\%--73.9\%，平均仅为标准LoRA的约44.59\%，同时常识推理与MMLU的平均性能分别相对提升约0.33\%和2.08\%，并在更换为FLAN-V2微调语料后保持这一优势；有效秩分析与消融实验进一步揭示了形状变换、共享核心尺寸与分量秩配置对表达能力的影响。
+
+从式\eqref{eq:thesis_resource_allocation}的视角看，BSLoRA通过改变参数的组织方式降低了$C_{\mathrm{param}}$，但三类分量的容量仍依赖预设秩，尚未依据层级结构状态自动分配。这引出第\ref{chap:lara}章的问题：在给定参数预算下，如何依据剪枝后的结构状态为各层分配低秩容量。
+
+\ifthenelse{\equal{\BlindReview}{true}}{}{%
+本章工作已发表于第42届国际机器学习大会（International Conference on Machine Learning, ICML 2025）\cite{zhou2025bslora}。}
