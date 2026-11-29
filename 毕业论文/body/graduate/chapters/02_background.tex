@@ -172,7 +172,7 @@ FREE\cite{bae2023free}、SkipDecode\cite{delcorro2023skipdecode}等方法尝试�
 从式\eqref{eq:thesis_resource_allocation}的视角看，上述四点不足可归结为同一类问题：现有方法大多对所有层、模块或输入采用统一的资源配置，或仅以单一、固定的状态变量作为配置依据，未能充分利用模块结构、剪枝状态、词元状态与解码上下文等可观测状态之间的差异。第3至6章依次以这四类状态为条件，分别研究参数共享、容量分配、计算选择与预算调度。为了更清晰地呈现各类方法与本文工作的关系，表\ref{tab:related_summary}从资源对象、决策粒度/时机以及约束形式与作用域等维度进行总结。
 
 {\small\setlength{\tabcolsep}{2.8pt}\renewcommand{\arraystretch}{1.12}
-\begin{longtable}{>{\raggedright\arraybackslash}p{1.55cm}>{\raggedright\arraybackslash}p{1.85cm}>{\raggedright\arraybackslash}p{1.65cm}>{\raggedright\arraybackslash}p{1.75cm}>{\raggedright\arraybackslash}p{2.55cm}>{\raggedright\arraybackslash}p{3.15cm}}
+\begin{longtable}{>{\raggedright\arraybackslash}p{1.55cm}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{1.65cm}>{\raggedright\arraybackslash}p{1.75cm}>{\raggedright\arraybackslash}p{2.55cm}>{\raggedright\arraybackslash}p{3.15cm}}
 \caption{相关研究的资源配置维度及本文切入点}\label{tab:related_summary}\\
 \toprule
 研究方向 & 代表方法 & 资源对象 & 决策粒度/时机 & 约束形式与作用域 & 与本文工作的关系 \\

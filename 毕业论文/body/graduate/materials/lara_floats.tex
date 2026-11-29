@@ -335,7 +335,8 @@ LaRA与基线方法在Llama 1-7B和Vicuna-7B上的零样本性能比较，采用
 LaRA与基线方法在\underline{数据集中未出现的模型}上的零样本性能比较，采用不同剪枝设置。\textbf{粗体}表示各基准任务及平均指标的最优结果，下划线表示次优结果。
 }
 \label{lara:tab:unseen_model}
-\resizebox{0.95\textwidth}{!}{\begin{tabular}{@{}c|l|lc|cccccccc@{}}
+% 该表共26行，按宽度缩放时整体高度超出版心约97pt；改为按高度缩放以完整放入一页。
+\resizebox*{!}{0.85\textheight}{\begin{tabular}{@{}c|l|lc|cccccccc@{}}
     \toprule
     & Pruning Rate & Methods & \# params & BoolQ & PIQA & HellaSwag & WinoG. & ARC-e & ARC-c & OBQA & Avg. \\
     
