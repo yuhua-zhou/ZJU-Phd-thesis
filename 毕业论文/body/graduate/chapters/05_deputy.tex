@@ -205,13 +205,14 @@ S_{\mathrm{dense}}=2(M+N)d,\qquad S_{\mathrm{hybrid}}=2(Md+Nr),
 
 语言建模结果呈现出数据集差异。Deputy在WikiText-2上的PPL为43.55，低于Shortened LLaMA、AdaInfer、MoD和D-LLM的93.36、126.10、1171.11和253.17；在PTB上，Deputy的PPL为297.39，而Shortened LLaMA为109.02。因而，低秩替代在WikiText-2上的优势不能推广为对所有语言建模数据均有效。主实验中Deputy的平均FLOPs为完整模型的0.62倍；混合KV缓存实验平均减少约38\%的KV缓存占用，但该比例只统计缓存，不表示模型总显存降低。
 
-理论计算节省并未在当前实现中转化为相对密集LoRA的吞吐提升。表\ref{deputy:tab:throughput_a100}的A100实测结果显示，Deputy在Alpaca和SAMSum上的吞吐分别为1010.47和2953.28 tokens/s，均低于LoRA的1573.00和4598.91 tokens/s，也低于MoD的1290.79和3700.67 tokens/s。Deputy在Alpaca上与AdaInfer的1010.78 tokens/s基本相同，在SAMSum上高于AdaInfer的2277.38 tokens/s，并在两个数据集上均高于D-LLM。该结果说明，词元级动态分支的GPU控制流、分组、索引和内存访问开销会抵消部分矩阵计算节省，因此FLOPs与实际解码吞吐必须分别报告。
+理论计算节省并未在当前实现中转化为相对密集LoRA的吞吐提升。表\ref{deputy:tab:throughput_a100}的A100实测结果显示，Deputy在Alpaca和SAMSum上的吞吐分别为1010.47和2953.28 tokens/s，均低于LoRA的1573.00和4598.91 tokens/s，也低于MoD的1290.79和3700.67 tokens/s。Deputy在Alpaca上与AdaInfer的1010.78 tokens/s基本相同，在SAMSum上高于AdaInfer的2277.38 tokens/s，并在两个数据集上均高于D-LLM。该结果说明，词元级动态分支的GPU控制流、分组、索引和内存访问开销会抵消部分矩阵计算节省，因此FLOPs与实际解码吞吐必须分别报告（表\ref{deputy:tab:throughput_a100}与表\ref{deputy:tab:ablation_domain_ratio}并列给出）。
 
 \section{进一步分析与消融实验}
 \label{sec:deputy_analysis}
 
 \subsection{低秩维度与模型规模}
 图\ref{deputy:fig:rank_selection}比较不同低秩维度下的性能与计算开销。增大低秩维度会提高单次低秩执行的矩阵计算量，同时改变近似质量与实际分支比例，因此总FLOPs不能只由秩单独确定。图\ref{deputy:fig:model_scale}报告Deputy在不同规模骨干模型上的结果，用于检验相同路由与低秩替代机制在这些实验设置中的表现；该实验覆盖范围不构成对任意模型家族的泛化保证。与LaRA将秩作为层级适配容量变量不同，Deputy利用低秩分支定义推理阶段可选择的计算强度。
+\ThesisEmitFigure{deputy:fig:rank_selection}
 
 \subsection{决策比例、惩罚系数与近似方式}
 图\ref{deputy:fig:ablation_factors}与表\ref{deputy:tab:ablation_lambda}分析目标比例和$\lambda$的影响。目标比例规定不同分支的期望使用频率，$\lambda$则控制实际比例偏离目标时的惩罚强度。表中常识推理平均性能从$\lambda=0.1$时的35.40提高到$\lambda=5$时的38.71，而MMLU在$\lambda=0.1$时达到最高值24.69，在$\lambda=5$时为24.22，说明同一系数并不同时优化两类任务。表\ref{deputy:tab:ablation_approximation}中，采用降维矩阵$\mathbf C_{down}$时的最低损失、常识推理和MMLU结果分别为2.87、38.63和23.82，均优于$\mathbf C_{up}$对应的3.23、38.41和22.77。上述结果给出了当前设置下选择近似方向和惩罚系数的依据，但系数仍需随任务与预算重新校准。

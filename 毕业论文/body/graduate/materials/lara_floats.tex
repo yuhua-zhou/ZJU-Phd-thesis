@@ -585,3 +585,45 @@ LaRA与基线方法在\underline{数据集中未出现的模型}上的零样本�
     \bottomrule
 \end{tabular}}
 \end{table}
+
+% ---- lara additional experiment: unpruned (0% pruning) comparison (table) ----
+\begin{table}[!htb]
+\centering
+\caption[未剪枝模型上的LaRA与LoRA性能对比]{
+未剪枝（0\%剪枝率）Llama 1-7B与Vicuna-7B上的LaRA与固定秩LoRA零样本性能比较（总秩预算$B=256$）。\textbf{粗体}表示各基准任务及平均指标的最优结果，\underline{下划线}表示次优结果。
+}
+\label{lara:tab:unpruned}
+\resizebox{0.95\textwidth}{!}{\begin{tabular}{@{}c|l|lc|cccccccc@{}}
+    \toprule
+    & Pruning Rate & Methods & \# params & BoolQ & PIQA & HellaSwag & WinoG. & ARC-e & ARC-c & OBQA & Avg. \\
+    \midrule
+    \multirow{3}{*}{Llama 1-7B}
+    & \multirow{3}{*}{Rate = 0\%}
+    & w/o Tuning     & -      & 73.15 & 78.24 & 73.00 & 67.01 & 67.38 & 41.38 & 42.40 & 63.22 \\
+    & & LoRA$_{r=8}$ & 19.98M & \underline{77.34} & \underline{79.16} & \underline{74.03} & \underline{67.32} & \textbf{69.15} & \textbf{43.52} & \underline{43.00} & \underline{64.79} \\
+    & & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}14.99M
+      & \cellcolor{skyblue}\textbf{77.74}
+      & \cellcolor{skyblue}\textbf{79.38}
+      & \cellcolor{skyblue}\textbf{74.19}
+      & \cellcolor{skyblue}\textbf{67.72}
+      & \cellcolor{skyblue}\underline{68.98}
+      & \cellcolor{skyblue}\underline{43.26}
+      & \cellcolor{skyblue}\textbf{43.40}
+      & \cellcolor{skyblue}\textbf{64.95} \\
+    \midrule
+    \multirow{3}{*}{Vicuna-7B}
+    & \multirow{3}{*}{Rate = 0\%}
+    & w/o Tuning     & -      & 75.72 & 77.09 & 71.06 & 67.80 & 68.98 & 39.93 & 42.40 & 63.28 \\
+    & & LoRA$_{r=8}$ & 19.98M & \textbf{79.94} & \underline{78.67} & \underline{72.02} & \textbf{68.43} & \textbf{72.35} & \textbf{41.13} & \underline{42.60} & \underline{65.02} \\
+    & & \cellcolor{skyblue}LaRA & \cellcolor{skyblue}14.83M
+      & \cellcolor{skyblue}\underline{79.60}
+      & \cellcolor{skyblue}\textbf{78.84}
+      & \cellcolor{skyblue}\textbf{72.24}
+      & \cellcolor{skyblue}\textbf{68.43}
+      & \cellcolor{skyblue}\underline{72.26}
+      & \cellcolor{skyblue}\underline{40.96}
+      & \cellcolor{skyblue}\textbf{43.00}
+      & \cellcolor{skyblue}\textbf{65.05} \\
+    \bottomrule
+\end{tabular}}
+\end{table}

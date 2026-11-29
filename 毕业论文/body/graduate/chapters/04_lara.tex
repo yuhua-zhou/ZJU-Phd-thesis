@@ -16,11 +16,12 @@
 \ThesisTableAlias{lara:tab:ablation}{6}
 \ThesisTableAlias{lara:tab:efficiency_analysis}{7}
 \ThesisTableAlias{lara:tab:ablation_features}{8}
+\ThesisTableAlias{lara:tab:unpruned}{9}
 
 \section{引言}
 低秩适配器的资源效率不仅取决于参数能否在模块之间复用，还取决于有限适配容量在网络深度方向上的分布。多粒度共享可以压缩不同模块和层之间的重复参数，但各类低秩分量的容量通常仍由预设秩决定；标准LoRA也通常为所有层设置统一秩，均未显式刻画层间适配需求的差异。因此，参数复用之外还存在一个相对独立的问题：如何在给定预算下将有限低秩容量分配到更需要恢复的结构位置。
 
-结构化剪枝通过移除神经元、通道、注意力头或整层结构，减少模型参数与相应计算\cite{ma2023llm,xia2023sheared}。剪枝也会造成性能损失，LLM-Pruner\cite{ma2023llm}等方法采用LoRA进行恢复训练。在相同可微调参数量的预算下，若所有层统一使用相同的rank（如：$r=8$），部分层可能获得超出恢复需求的容量，另一些层则可能因容量不足而限制恢复效果。为此，本章研究给定适配参数预算下的逐层低秩容量分配，使有限参数优先用于恢复收益更高的位置。
+结构化剪枝通过移除神经元、通道、注意力头或整层结构，减少模型参数与相应计算\cite{ma2023llm,xia2023sheared}。与各层结构同构的完整预训练模型相比，结构化剪枝在不同层造成的参数移除比例与奇异值谱变化具有显式、剧烈且可观测的非均匀结构状态，使“结构状态如何决定层级低秩容量需求”这一问题更加突出且易于定量刻画。同时，剪枝也会造成性能损失，LLM-Pruner\cite{ma2023llm}等方法采用LoRA进行恢复训练。在相同可微调参数量的预算下，若所有层统一使用相同的rank（如：$r=8$），部分层可能获得超出恢复需求的容量，另一些层则可能因容量不足而限制恢复效果。为此，本章以结构化剪枝后的性能恢复为典型载体，研究给定适配参数预算下的逐层低秩容量分配，使有限参数优先用于恢复收益更高的位置。
 
 针对这一问题，本文提出层级低秩容量分配框架LaRA\cite{zhou2026lara}。LaRA将逐层秩配置建模为由结构状态条件化的架构搜索问题：使用层位置、剪枝比例和奇异值特征描述剪枝后的模型状态，以性能评分模型（Scoring Model）近似候选配置的恢复性能，再由秩分配器（Rank Allocator）在预算约束下生成逐层配置。与在恢复训练过程中动态调整秩的AdaLoRA\cite{zhang2023adalora}、DyLoRA\cite{valipour2023dylora}等方法相比，LaRA将配置决策前移到正式恢复训练之前，从而避免为大量候选配置重复执行完整恢复训练；其跨剪枝设置和跨模型的迁移能力则由后续实验单独检验。
 
@@ -180,6 +181,10 @@ J(\theta)=\mathbb E_{P(a_{1:T};\theta)}[\mathcal R],
 表\ref{lara:tab:unseen_model}进一步评估训练数据中未包含的模型。不同模型的层结构和奇异值分布发生变化时，统一特征编码仍为秩分配器提供相同形式的状态表示；在表中所测试的新模型和剪枝设置上，LaRA的平均结果多次达到最优或次优。该结果说明结构状态表示具有跨模型复用的潜力，但实验覆盖的模型数量和架构类型有限，不能据此外推到未测试的模型架构。
 \ThesisEmitTableRef{lara:tab:unseen_model}
 
+\subsection{未剪枝完整模型上的适用性验证}
+为验证LaRA并非仅局限于剪枝模型，本文进一步将其应用于未剪枝（0\%剪枝率）的Llama 1-7B与Vicuna-7B模型。在该设置下，LaRA与基线LoRA均在相同的总秩预算$B=256$（平均每层约分配秩8）下进行微调，其余超参数设置均保持一致，零样本平均准确率汇总如表\ref{lara:tab:unpruned}所示。实验结果表明，在未施加剪枝的情况下，LaRA在Llama 1-7B和Vicuna-7B上分别以14.99M和14.83M的可训练参数量（相比固定秩LoRA的19.98M减少约25\%参数开销）取得了64.95和65.05的平均准确率，仍优于固定秩LoRA（分别为64.79和65.02，提升最高约0.15个百分点）。这一结果说明，即使在无剪枝扰动的完整模型上，LaRA的动态容量分配机制依然能够依靠奇异值谱与层位置特征有效捕捉各层之间的异质性，进一步验证了该方法在更广泛参数高效微调场景下的适用性。
+\ThesisEmitTableRef{lara:tab:unpruned}
+
 \subsection{逐层秩分布可视化}
 图\ref{lara:fig:heatmap}展示了不同模型和剪枝率下选定的秩配置。逐层秩未呈现简单的单调变化，与剪枝比例之间也不存在一致的线性对应关系。该结果说明，容量配置同时受到多个结构特征的影响，统一秩或单一手工指标难以充分描述层间适配需求。
 \ThesisEmitFigure{lara:fig:heatmap}
@@ -194,7 +199,7 @@ J(\theta)=\mathbb E_{P(a_{1:T};\theta)}[\mathcal R],
 \ThesisEmitTableRef{lara:tab:ablation}
 
 \subsection{多指标损失权重与数据增强}
-图\ref{lara:fig:ablation_performance}比较性能评分模型的四种多任务加权方式，按指标取值跨度加权时收敛更快，测试损失也更低。数据增强对照表明，使用\texttt{swap}/\texttt{modify}扰动可降低最终训练损失，并使测试曲线更稳定。这说明局部扰动提供了有助于训练的约束，但由于增强样本继承源配置标签，该结果不能单独证明扰动配置的真实微调性能保持不变。
+图\ref{lara:fig:ablation_loss_augmentation}（a）比较性能评分模型的四种多任务加权方式，按指标取值跨度加权时收敛更快，测试损失也更低。图\ref{lara:fig:ablation_loss_augmentation}（b）的数据增强对照表明，使用\texttt{swap}/\texttt{modify}扰动可降低最终训练损失，并使测试曲线更稳定。这说明局部扰动提供了有助于训练的约束，但由于增强样本继承源配置标签，该结果不能单独证明扰动配置的真实微调性能保持不变。
 \ThesisEmitFigure{lara:fig:ablation_loss_augmentation}
 
 \subsection{层特征贡献}

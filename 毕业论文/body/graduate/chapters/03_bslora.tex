@@ -66,7 +66,7 @@ I(X;Y)=H(X)+H(Y)-H(X,Y),
 % ---- bslora source 03_background.tex, block 01 (figure) ----
 \begin{figure}
     \centering
-    \includegraphics[width=\linewidth]{body/graduate/figures/bslora/motivation-DESKTOP-FPLDJ00.pdf}
+    \includegraphics[width=\linewidth]{body/graduate/figures/bslora/motivation.pdf}
     \caption[LoRA参数的层内与层间相似性分析]{同一层内不同模块（左）及不同层之间（右）的LoRA参数熵相似性\citep{lin2024MLP}。层内与跨层均出现较高相似性，为LoRA参数可能存在可复用结构提供统计证据。}
     \label{bslora:fig:motivation}
 \end{figure}
@@ -262,7 +262,7 @@ BSLoRA通过调整参数组织减少单个任务适配器的规模，可与S-LoR
 \section{本章小结}
 本章从LoRA更新的层内与跨层相关性出发，通过显式共享对照进一步确认：共享分量可以压缩重复参数，但完全取消模块私有表示会造成任务性能损失。基于这一证据，本文提出BSLoRA，将模块私有、层内共享和跨层共享分量并行组合，并以SS、GT和KE解决异构模块的形状适配问题。在三个Llama模型上，BSLoRA将可训练参数减少41.4\%--73.9\%，平均仅为标准LoRA的约44.59\%，同时常识推理与MMLU的平均性能分别相对提升约0.33\%和2.08\%，并在更换为FLAN-V2微调语料后保持这一优势；有效秩分析与消融实验进一步揭示了形状变换、共享核心尺寸与分量秩配置对表达能力的影响。
 
-从式\eqref{eq:thesis_resource_allocation}的视角看，BSLoRA通过改变参数的组织方式降低了$C_{\mathrm{param}}$，但三类分量的容量仍依赖预设秩，尚未依据层级结构状态自动分配。这引出第\ref{chap:lara}章的问题：在给定参数预算下，如何依据剪枝后的结构状态为各层分配低秩容量。
+从式\eqref{eq:thesis_resource_allocation}的视角看，BSLoRA通过改变参数的组织方式降低了$C_{\mathrm{param}}$，但三类分量的容量仍依赖预设秩，尚未依据层级结构状态自动分配。在完整预训练模型中各层结构同构，而在结构化剪枝模型中，各层被裁剪比例与奇异值谱变化呈现显式、非均匀的结构差异，为定量研究结构状态到层级容量的映射提供了典型载体。这引出第\ref{chap:lara}章的问题：在给定参数预算下，如何依据剪枝后的结构状态为各层分配低秩容量。
 
 \ifthenelse{\equal{\BlindReview}{true}}{}{%
 本章工作已发表于第42届国际机器学习大会（International Conference on Machine Learning, ICML 2025）\cite{zhou2025bslora}。}
