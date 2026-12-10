@@ -1,208 +1,324 @@
-\chapter{大语言模型高效适配与动态推理相关研究}
+\chapter{大语言模型低秩适配训练与动态推理加速相关研究}
 \label{chap:background}
 
-本章围绕大语言模型适配与推理中的资源开销，梳理后续研究所需的技术基础与相关进展。除说明各类方法的基本原理外，本章重点比较四个方面：方法直接优化的是参数、计算还是运行时状态；决策发生在模块、层、词元还是上下文粒度；配置在训练期、部署前还是运行时确定；资源约束作用于局部结构、平均计算量还是请求级全局预算。下文首先介绍Transformer与自回归推理的计算过程，说明参数、计算和KV缓存开销的来源；随后回顾低秩适配中的参数共享与秩分配，以及模型压缩后的性能恢复；最后讨论条件计算、动态深度、推测解码和系统优化，并据此界定本文各项研究与现有工作的区别。
+围绕资源受限条件下大语言模型的高效训练与推理解题思路，本章首先介绍Transformer架构的自回归计算流程及其参数、计算与键值（KV）缓存开销的物理来源；随后严格呼应第\ref{chap:intro}章提出的两大科学问题，将国内外相关研究划分为\textbf{“大语言模型低秩适配训练”}与\textbf{“大语言模型动态推理加速”}两大类别进行系统梳理。对于每一大类研究，本章均按照“\textbf{核心探索思路是什么 $\rightarrow$ 宏观技术方案有哪些 $\rightarrow$ 现有具体方案及其局限是什么}”的逻辑层次展开评述；最后，对本文四项研究所使用的训练数据集、评测基准（Benchmarks）、输入输出规格、评估指标及判优准则进行详尽介绍与表格化汇总。
 
-\section{大语言模型结构与推理成本}
-\subsection{Transformer与自回归大语言模型}
-Transformer以多头自注意力和前馈神经网络为核心，通过并行计算替代传统循环结构，构成当前主流大语言模型的基础架构\cite{vaswani2017attention}。BERT\cite{devlin2019bert}证明了大规模预训练与下游任务迁移的有效性，GPT-3\cite{brown2020gpt3}进一步展示了模型规模扩展带来的少样本学习能力。此后，LLaMA\cite{touvron2023llama}、Llama 2\cite{touvron2023llama2}、Mistral\cite{jiang2023mistral}、Qwen\cite{bai2023qwen}、Qwen2\cite{yang2024qwen2}和Llama 3\cite{dubey2024llama3}等开源模型不断扩大参数规模、优化注意力结构和训练数据，使大语言模型逐步成为通用智能系统的基础模型。
+\section{大语言模型基础架构与资源开销来源}
 
-设第$l$个Transformer块输入为$H^{(l)}\in\mathbb{R}^{n\times d}$，其主要计算可写为：
+\subsection{Transformer架构与自回归生成流程}
+Transformer以多头自注意力机制（Multi-Head Self-Attention, MHA）和前馈神经网络（Feed-Forward Network, FFN）为核心构造块，通过高度并行的矩阵运算替代传统循环神经网络，构成了当今大语言模型的基础骨干\cite{vaswani2017attention}。早期研究如BERT\cite{devlin2019bert}确立了“大规模无监督预训练 + 下游任务微调”的迁移学习范式，GPT-3\cite{brown2020gpt3}则证明了将自回归Transformer扩展至千亿参数规模后可涌现出强大的上下文少样本学习能力。此后，LLaMA\cite{touvron2023llama}、Llama 2\cite{touvron2023llama2}、Mistral\cite{jiang2023mistral}、Qwen\cite{bai2023qwen}、Qwen2\cite{yang2024qwen2}和Llama 3\cite{dubey2024llama3}等开源基础模型不断演进，成为学术界与工业界定制和部署大语言模型的主流基座。
+
+设第$l$个Transformer层的输入隐藏状态矩阵为$H^{(l)}\in\mathbb{R}^{n\times d}$（其中$n$为序列长度，$d$为模型隐藏层维度），该层的核心前向计算包含注意力模块与前馈网络两个子层（略去层归一化与残差连接）：
 \begin{align}
 Q &= H^{(l)}W_Q,\quad K=H^{(l)}W_K,\quad V=H^{(l)}W_V,\\
-\mathrm{Attn}(Q,K,V) &= \mathrm{Softmax}\left(\frac{QK^\top}{\sqrt{d_h}}\right)V,\\
-\mathrm{FFN}(H) &= \sigma(HW_1)W_2,
+\mathrm{Attn}(Q,K,V) &= \mathrm{Softmax}\left(\frac{QK^\top}{\sqrt{d_h}}\right)V W_O,\\
+\mathrm{FFN}(X) &= \left(\sigma(XW_{\mathrm{gate}})\odot (XW_{\mathrm{up}})\right)W_{\mathrm{down}},
 \end{align}
-其中$n$为序列长度，$d$为隐藏维度。模型参数主要集中于注意力投影和前馈网络（Feed-Forward Network, FFN）矩阵，推理计算量随层数、隐藏维度和序列长度增加。自回归生成可分为预填充（prefill）与解码（decode）两个阶段：预填充一次性处理输入前缀，具有较高计算并行度；解码每一步生成一个新词元，并访问历史KV状态，其效率更容易受到显存带宽和缓存容量限制。
+其中$W_Q, W_K, W_V, W_O \in \mathbb{R}^{d\times d}$为注意力模块的四个线性投影矩阵，$W_{\mathrm{gate}}, W_{\mathrm{up}} \in \mathbb{R}^{d\times d_c}$与$W_{\mathrm{down}} \in \mathbb{R}^{d_c\times d}$为采用SwiGLU激活的FFN门控、上投影与下投影矩阵（通常中间维度$d_c > 2d$）。模型绝大部分参数与矩阵乘法浮点运算（FLOPs）均集中在这7个线性权重矩阵上。
 
-\subsection{注意力优化与KV缓存}
-标准多头注意力需要为每个注意力头保存独立的Key/Value缓存。Multi-Query Attention\cite{shazeer2019fast}通过多个Query头共享Key/Value头降低缓存开销，Grouped-Query Attention\cite{ainslie2023gqa}进一步在表达能力与缓存效率之间折衷。FlashAttention\cite{dao2022flashattention}及FlashAttention-2\cite{dao2023flashattention2}通过IO感知的分块计算减少高带宽显存访问，在不改变精确注意力结果的前提下提高训练和推理效率。vLLM\cite{kwon2023vllm}提出PagedAttention，以分页方式管理KV缓存并提高显存利用率和服务吞吐。
+在在线自回归推理中，生成过程分为两个特征截然不同的阶段：\textbf{预填充阶段（Prefill Phase）}一次性并行处理用户输入的全部提示词元（Prompt Tokens），计算密集度高（Compute-bound），并生成初始的KV缓存；\textbf{解码阶段（Decode Phase）}则采用逐词元自回归方式，每一步仅输入上一个最新生成的词元，同时读取并拼接所有历史词元的KV缓存以计算注意力，其执行效率严重受限于显存带宽（Memory-bandwidth-bound）与网络层串行执行深度。
 
-长上下文使KV缓存成为推理系统的重要资源。StreamingLLM\cite{xiao2023streamingllm}通过保留注意力汇聚位置（attention sink）和近期词元支持流式长上下文；H$_2$O\cite{zhang2023h2o}根据历史注意力累计重要性保留重要词元；Scissorhands\cite{liu2024scissorhands}、SnapKV\cite{li2024snapkv}、PyramidKV\cite{cai2024pyramidkv}与Keyformer\cite{adnan2024keyformer}等工作分别从持续重要性、观察窗口、层级预算和关键词元选择等角度压缩缓存。这些方法说明，不同层和词元的历史状态对后续注意力计算具有不同作用。与此同时，若推理路径动态改变注意力模块的执行方式，还必须保证后续解码能够访问语义一致的历史Key/Value，并将缓存节省与额外管理开销一并纳入评价。
+\subsection{注意力优化与KV缓存显存机制}
+在标准多头注意力中，每个注意力头均需独立保存历史词元的Key和Value张量。为降低KV缓存容量与访存带宽，Multi-Query Attention（MQA）\cite{shazeer2019fast}让所有Query头共享同一组Key/Value头，Grouped-Query Attention（GQA）\cite{ainslie2023gqa}则通过分组共享在模型表达质量与缓存压缩之间取得平衡。在底层系统算子层面，FlashAttention\cite{dao2022flashattention,dao2023flashattention2}利用GPU片上SRAM进行IO感知的分块矩阵计算，避免了显式物化$O(n^2)$注意力矩阵；vLLM\cite{kwon2023vllm}则提出PagedAttention，借鉴操作系统虚拟内存分页机制消除KV缓存的显存碎片。
 
-\section{参数高效微调方法}
-\label{sec:peft_review}
-随着基础模型规模增长，为每个下游任务完整微调并保存一套模型参数成本过高。参数高效微调（Parameter-Efficient Fine-Tuning, PEFT）的核心是在冻结大部分预训练参数的前提下，仅优化少量新增参数或部分原参数，从而降低训练显存、存储和多任务部署成本。现有PEFT方法大致可分为适配器、软提示、选择性参数更新以及低秩适配四类，已有综述对该领域进行了系统总结\cite{ding2023parameter,han2024peftsurvey,mao2024lorasurvey,wang2025peftsurvey}。
+围绕长上下文推理中的KV缓存压缩，StreamingLLM\cite{xiao2023streamingllm}发现保留初始汇聚词元（Attention Sink）与近期滑动窗口即可维持流式生成；H$_2$O\cite{zhang2023h2o}、Scissorhands\cite{liu2024scissorhands}、SnapKV\cite{li2024snapkv}、PyramidKV\cite{cai2024pyramidkv}和Keyformer\cite{adnan2024keyformer}则根据累计注意力得分或层级金字塔预算动态驱逐非关键历史词元。这些工作揭示了历史KV状态在词元与层维度上的非均匀重要性；同时它们也表明，任何在推理期动态跳过或替换注意力计算的加速机制，都必须协同处理历史KV缓存的一致性维护问题。
 
-\subsection{适配器与软提示方法}
-Adapter\cite{houlsby2019parameter}方法在Transformer层之间插入具有瓶颈结构的小型网络，只训练新增模块而冻结原模型。Compacter\cite{karimi2021compacter}进一步使用低秩与Kronecker结构压缩Adapter参数。与显式插入网络模块不同，Prefix-Tuning\cite{li2021prefix}在各层注意力中引入可训练前缀，Prompt Tuning\cite{lester2021power}仅学习输入端连续提示向量，P-Tuning v2\cite{liu2022ptuningv2}则将深层提示扩展至不同模型尺度和任务。BitFit\cite{zaken2022bitfit}仅更新偏置参数，IA$^3$\cite{liu2022fewshotia3}利用可学习缩放向量调节激活。这些方法的共同特点是新增参数较少，但各有局限：串行插入的Adapter会在推理时引入额外的前向计算与时延\cite{hu2022lora}；软提示方法占用输入序列长度，且在模型规模较小时与完整微调之间仍存在明显差距\cite{lester2021power,liu2022ptuningv2}。更重要的是，这些方法通常以统一形式为每个任务、每个目标位置独立配置新增参数，既未利用不同模块之间可复用的结构，也未根据层或模块的实际需求调整参数容量。
+\section{第一大类：大语言模型低秩适配训练相关研究}
+\label{sec:low_rank_training_review}
 
-\subsection{LoRA及其低秩适配范式}
-LoRA基于预训练权重更新具有低内在秩的假设，将权重增量表示为：
-\begin{equation}
-W=W_0+\Delta W=W_0+sBA,
-\end{equation}
-其中$W_0\in\mathbb{R}^{d_{out}\times d_{in}}$被冻结，$A\in\mathbb{R}^{r\times d_{in}}$、$B\in\mathbb{R}^{d_{out}\times r}$为可训练低秩矩阵，$r\ll \min(d_{in},d_{out})$\cite{hu2022lora}。由于训练参数量由$d_{out}d_{in}$降低为$r(d_{out}+d_{in})$，且LoRA更新可在部署时合并回原权重，因此成为大语言模型适配中最常用的方法之一。
+针对第\ref{chap:intro}章提出的\textbf{科学问题一}（训练期参数与显存受限下的低秩参数高效建模与容量分配），本节按照“探索思路—宏观方案—现有具体方案及局限”三个层次梳理低秩适配训练领域的相关工作。
 
-围绕LoRA，后续工作从量化联合、优化稳定性、初始化、表示能力和参数共享等角度扩展。QLoRA\cite{dettmers2023qlora}将量化基础模型与LoRA联合以降低微调显存；LoRA+\cite{hayou2024loraplus}调整$A/B$矩阵的学习率比例；rsLoRA\cite{kalajdzievski2023rslora}分析秩增大时的缩放稳定性；LoRA-GA\cite{wang2024loraga}和PiSSA\cite{meng2024pissa}通过改进初始化加快适配；DoRA\cite{liu2024dora}将权重更新分解为方向与幅值以改善低秩适配能力；MoRA\cite{jiang2024mora}通过不同参数化方式扩展等参数预算下的有效秩。这些研究表明，低秩适配的效率同时受到秩、参数组织方式、初始化与结构约束的影响。然而，上述改进大多作用于单个适配器内部的优化过程或参数化形式，通常沿用统一秩，并为每个目标模块独立配置低秩矩阵：一方面未利用模块与层之间的参数冗余，另一方面也未依据层级状态分配低秩容量。这两点分别构成第\ref{sec:lora_sharing}节和第\ref{sec:rank_allocation}节讨论的问题。
+\subsection{核心探索思路与宏观技术方案}
+\textbf{探索思路。} 在传统全量微调中，模型参数从预训练初始值$\Phi_0$更新为$\Phi_0 + \Delta\Phi$，其中增量参数$|\Delta\Phi| = |\Phi_0|$。然而，过参数化深度学习理论（如Intrinsic Dimensionality\cite{hu2022lora}）表明，经过大规模通用语料预训练的大语言模型已经习得了丰富的特征空间表示；在向特定下游任务迁移或从结构化剪枝损伤中恢复时，权重矩阵所需的有效梯度更新实际上集中在一个维度远小于原始矩阵维度的低维子空间内，即权重增量矩阵$\Delta W$具有显著的\textbf{低本征秩（Low Intrinsic Rank）}特性。因此，低秩适配训练的核心探索思路是：\textbf{冻结高维预训练主干权重$W_0$，将下游适配或恢复学习转化为对低维子空间参数化表示$\Delta W(\Theta)$（满足$|\Theta| \ll |W_0|$）的约束优化问题。}
 
-\section{低秩适配中的参数共享与多任务部署}
+\textbf{宏观技术方案。} 围绕如何在冻结主干上构造并优化低维适配空间，现有的宏观方案经历了三个层面的演进：
+\begin{enumerate}
+    \item \textbf{单模块旁路低秩矩阵分解（Standard Per-Module Low-Rank Decomposition）：} 为每个目标线性权重矩阵并联一组独立的低秩降维矩阵$A$与升维矩阵$B$，用$\Delta W = sBA$近似全量更新，并在推理部署时将$sBA$线性合并回$W_0$以实现零额外推理延迟\cite{ding2023parameter,han2024peftsurvey,mao2024lorasurvey,wang2025peftsurvey}。
+    \item \textbf{跨模块与跨层低秩参数共享（Cross-Module/Cross-Layer Parameter Sharing）：} 针对多任务并发部署下独立低秩矩阵仍随任务数线性累积的存储瓶颈，进一步挖掘不同网络模块与不同网络层之间的公共更新子空间，通过共享低秩基矩阵、权重绑定或张量积分解，将单任务参数量压缩至更低量级。
+    \item \textbf{非均匀层级低秩容量（秩）分配（Non-Uniform Layer-wise Rank Allocation）：} 打破所有层和模块共享同一固定秩$r$的均匀假设，针对不同层（尤其是经过结构化剪枝等压缩操作后的受损层）在信息密度与恢复难度上的差异，在给定总参数预算约束下，通过训练中动态裁剪或训练前架构搜索，为各层分配差异化的秩$r_l$。
+\end{enumerate}
+
+\subsection{基础参数高效微调与标准LoRA范式}
+在LoRA提出之前，早期参数高效微调（PEFT）主要采用两类方案：一类是串行适配器（Adapter）\cite{houlsby2019parameter,karimi2021compacter}，在Transformer子层之后串行插入由降维投影、非线性激活和升维投影构成的瓶颈模块；另一类是软提示微调，包括在各层注意力键值前缀中拼接可学习向量的Prefix-Tuning\cite{li2021prefix}、P-Tuning v2\cite{liu2022ptuningv2}以及仅在输入嵌入层添加连续提示词元的Prompt Tuning\cite{lester2021power}，此外还有仅更新偏置项的BitFit\cite{zaken2022bitfit}和激活重缩放方法IA$^3$\cite{liu2022fewshotia3}。然而，Hu等人在LoRA原论文\cite{hu2022lora}中通过实证测试指出：串行Adapter因增加了网络计算深度、破坏了硬件并行度，在小批量在线推理中会引入20\%--30\%的额外推理时延；而软提示方法则会挤占模型宝贵的有效上下文序列长度，且优化过程对超参数较为敏感。
+
+为此，LoRA\cite{hu2022lora}提出旁路低秩重参数化：对于冻结的预训练权重$W_0\in\mathbb{R}^{d_{\mathrm{out}}\times d_{\mathrm{in}}}$，引入可训练低秩矩阵$A\in\mathbb{R}^{r\times d_{\mathrm{in}}}$和$B\in\mathbb{R}^{d_{\mathrm{out}}\times r}$（$r\ll \min(d_{\mathrm{in}},d_{\mathrm{out}})$），使前向计算写为$h = W_0 x + \frac{\alpha}{r} BAx$。围绕标准LoRA，后续研究从单模块内部优化角度进行了大量拓展：QLoRA\cite{dettmers2023qlora}结合4-bit NormalFloat量化主干降低微调显存；LoRA+\cite{hayou2024loraplus}为$A$和$B$设置非对称学习率；rsLoRA\cite{kalajdzievski2023rslora}修正了大秩下的缩放因子$\alpha/\sqrt{r}$；LoRA-GA\cite{wang2024loraga}、LoRA-Pro和PiSSA\cite{meng2024pissa}利用主奇异向量或梯度对齐改进初始化以加速收敛；DoRA\cite{liu2024dora}将权重解耦为幅值与方向分量；MoRA\cite{jiang2024mora}通过方阵重映射提升等参数下的有效秩。尽管这些工作改善了单适配器的训练收敛性，但它们依然遵循“各模块完全独立维护参数、各层统一设置固定秩”的静态范式。
+
+\subsection{跨模块低秩参数共享与多任务部署方案}
 \label{sec:lora_sharing}
-当一个基础模型需要服务大量任务时，单任务LoRA虽然参数量小，但总体适配器存储仍近似随任务数量线性增长。由此产生两类相关研究：一类直接减少每个LoRA的独立参数，另一类从系统侧提高大量LoRA的并发服务效率。
+在多租户服务（如S-LoRA\cite{sheng2024slora}、Punica\cite{chen2024punica}和动态算子优化\cite{zhou2025dop}）场景下，系统需在GPU显存与主存之间频繁加载成百上千个任务特定的LoRA适配器，缩减单个适配器的参数体积具有直接的系统收益。围绕低秩参数的跨位置共享与压缩，现有代表性方案包括：
+\begin{itemize}
+    \item \textbf{随机基冻结与向量缩放/组合：} VeRA\cite{kopiczko2024vera}在所有层共享一对冻结的随机高斯矩阵，仅训练模块特定的对角缩放向量；NOLA\cite{koohpayegani2024nola}使用固定随机基的线性组合参数化低秩矩阵；VB-LoRA\cite{li2024vblora}构建全局共享向量库（Vector Bank），通过软检索组合生成各层低秩矩阵；RandLoRA\cite{albert2025randlora}探索固定随机投影的满秩组合。
+    \item \textbf{显式权重绑定与张量积分解：} Tied-LoRA\cite{renduchintala2024tiedlora}系统评估了跨层直接绑定$A$或$B$矩阵的多种组合；ShareLoRA\cite{song2024sharelora}在跨层之间显式共享部分低秩投影矩阵；KronA\cite{edalati2022krona}利用Kronecker张量积替代标准低秩外积以压缩参数；HydraLoRA\cite{tian2024hydralora}和Interconnected LoRA\cite{zhong2025interconnected}则引入非对称多头或互联结构，LoRAHub\cite{huang2023lorahub}探索了跨任务LoRA模块的线性组合复用。
+\end{itemize}
 
-\subsection{低秩参数压缩与共享}
-VeRA\cite{kopiczko2024vera}冻结随机低秩基矩阵，仅学习少量缩放向量，从而显著减少任务特定参数；NOLA\cite{koohpayegani2024nola}用随机矩阵组合近似LoRA更新；KronA\cite{edalati2022krona}借助Kronecker乘积构造紧凑适配参数；VB-LoRA\cite{li2024vblora}从共享向量库中组合低秩矩阵；Tied-LoRA\cite{renduchintala2024tiedlora}研究低秩矩阵及缩放参数之间的权重绑定；ShareLoRA\cite{song2024sharelora}显式共享部分LoRA参数以降低多任务参数冗余。LoRAHub\cite{huang2023lorahub}则从预训练LoRA模块库中组合不同任务能力，展示了跨任务复用低秩适配器的潜力。
+\textbf{现有方案的局限与本文切入点（第\ref{chap:bslora}章）。} 现有参数共享方案大多预设了\textbf{单一且刚性的共享作用域}（如强制所有层完全共用同一套随机基或直接跨层硬绑定矩阵）。一方面，完全取消模块私有低秩分量会抹杀不同层和不同功能模块的局部特异表征；另一方面，Transformer同一层内的注意力矩阵（$d\times d$）与FFN矩阵（$d\times d_c$）存在固有的形状异构性，现有直接绑定方法无法在不同维度的模块间实现参数共享。针对这一瓶颈，本文第\ref{chap:bslora}章提出\textbf{BSLoRA}\cite{zhou2025bslora}，将模块私有、层内共享和跨层共享三类分量并行解耦，并设计切片共享、门控变换和Kronecker扩展三种形状变换机制，实现了跨异构模块的多粒度协同共享。
 
-上述研究表明，LoRA参数中存在可压缩或复用的结构。现有方法通常预先固定共享作用域，例如共享某一矩阵、绑定多个模块参数或使用统一向量库。由于不同层及不同注意力、前馈模块兼具公共结构与特异性，单一作用域可能限制可复用信息的利用，也可能对模块表达施加过强约束。针对这一问题，本文提出BSLoRA\cite{zhou2025bslora}，联合建模模块私有、层内共享和层间共享三类低秩分量。参数相关性为共享结构的设计提供依据，但其数值也受初始化和参数化方式影响，因此第3章进一步通过下游任务与消融实验检验共享结构的有效性。
-
-\subsection{多LoRA推理系统}
-大量适配器并发部署还带来系统层面的调度和显存管理问题。S-LoRA\cite{sheng2024slora}通过统一分页管理适配器权重与KV缓存，以支持大规模LoRA服务；Punica\cite{chen2024punica}通过专用CUDA算子和批处理机制提高多租户LoRA推理效率；Dynamic Operator Optimization\cite{zhou2025dop}进一步针对多租户LoRA服务中的算子组合与动态工作负载进行优化。模型侧的参数共享减少单个任务需要保存和传输的适配参数，系统侧的方法则优化这些参数的分页、批处理和算子执行，二者处理的是不同瓶颈。联合使用能否改善端到端吞吐率和时延，还取决于任务并发度、参数换入频率及具体算子实现，不能仅由适配器参数量推断。
-
-\section{低秩秩分配与容量自适应}
+\subsection{结构化剪枝恢复与层级低秩容量分配方案}
 \label{sec:rank_allocation}
-标准LoRA通常为所有目标模块设置统一的秩。然而，不同层的表示作用、梯度变化和下游任务敏感性并不一致，统一秩配置难以充分利用层间适配需求的差异。剪枝等结构变化进一步改变了各层的恢复需求，因此自适应秩分配成为PEFT的重要研究方向。
+除多任务参数复用外，低秩适配的另一核心场景是对结构化剪枝（如LLM-Pruner\cite{ma2023llm}、SliceGPT\cite{ashkboos2024slicegpt}、FLAP\cite{an2024flap}等，详见相关压缩综述\cite{han2015deepcompression,zhu2024compression,wang2024compression}）后的受损模型进行低成本性能恢复。由于剪枝在不同层移除的参数比例与造成的奇异值谱损失极不均匀，如何为不同层分配差异化的低秩容量（秩$r_l$）成为关键问题。现有层级秩分配方案主要分为两类：
+\begin{itemize}
+    \item \textbf{训练过程中的在线动态秩调整：} AdaLoRA\cite{zhang2023adalora}将增量矩阵参数化为奇异值分解形式$\Delta W = P\Lambda Q$，在微调过程中根据奇异值三元组的梯度敏感度迭代剪除不重要的秩；DyLoRA\cite{valipour2023dylora}在每步训练中随机采样截断秩进行排序训练；IncreLoRA\cite{zhang2023increlora}和ALoRA\cite{liu2024alora}、La-LoRA\cite{gu2025lalora}则在训练中逐步扩充或重分配各模块秩预算。
+    \item \textbf{面向剪枝模型的联合优化或代理搜索：} LoRAPrune\cite{zhang2024loraprune}和QPruner\cite{zhou2025qpruner}利用LoRA梯度辅助结构化剪枝与量化恢复，但其恢复微调阶段仍沿用统一的固定秩；RankAdaptor\cite{zhou2025rankadaptor}首次引入代理性能模型在训练前搜索剪枝模型的逐层秩配置。
+\end{itemize}
 
-\subsection{训练过程中的秩自适应}
-AdaLoRA\cite{zhang2023adalora}以奇异值分解形式参数化低秩更新，并在训练过程中根据重要性分数动态分配秩预算；DyLoRA\cite{valipour2023dylora}通过嵌套秩训练使同一模型支持不同秩配置，降低重复搜索成本；IncreLoRA\cite{zhang2023increlora}从较小的秩出发，逐步向重要模块扩充分量；ALoRA\cite{liu2024alora}利用自适应预算分配提高不同模块的参数利用效率。这类方法能够利用训练动态估计重要性，但通常需要在正式微调过程中维护候选秩、额外重要性统计或动态裁剪机制；其重要性估计绑定于当前任务的单次训练过程，所得配置难以直接复用于新的模型结构或剪枝状态，每遇到新设置都需重新执行一遍自适应训练。
+\textbf{现有方案的局限与本文切入点（第\ref{chap:lara}章）。} 以AdaLoRA为代表的训练期动态裁剪方法需在训练初期分配较大的初始秩（如目标平均秩为8时初始秩需设为12或更高），不仅显著增加了训练显存开销与迭代裁剪耗时，而且在剪枝模型恢复任务中容易受较大剪枝误差干扰而导致性能不及标准LoRA；而RankAdaptor等早期代理搜索方法仅将离散的模型名称作为输入特征，未能显式刻画剪枝后各层的权重奇异值谱与剪枝率状态，因此无法泛化至未见剪枝率或未见模型架构。针对这一瓶颈，本文第\ref{chap:lara}章提出\textbf{LaRA}\cite{zhou2026lara}，融合逐层SVD谱信息、剪枝比例与位置特征构建统一结构状态表示，通过多目标性能评分模型与强化学习秩分配器在恢复训练前低成本生成可跨模型迁移的逐层秩配置。
 
-另一些工作研究更细粒度或结构化的低秩表达。例如HydraLoRA\cite{tian2024hydralora}通过多分支低秩结构刻画共享与任务特异方向，RandLoRA\cite{albert2025randlora}与Interconnected LoRA\cite{zhong2025interconnected}探索固定随机投影或互联低秩结构对表达能力的影响，La-LoRA\cite{gu2025lalora}则进一步研究层感知的低秩适配。这些结果表明，统一的低秩参数化未必适合所有层和模块；具体容量差异仍需结合模型结构、任务与训练过程进行估计。
+\section{第二大类：大语言模型动态推理加速相关研究}
+\label{sec:dynamic_inference_review}
 
-\subsection{剪枝模型中的秩配置}
-对于结构化剪枝后的模型，各层损伤程度由剪枝策略、层结构及剪枝率共同决定，秩分配需要同时考虑任务敏感性与结构恢复需求。QPruner\cite{zhou2025qpruner}研究量化和剪枝场景下的高效恢复，RankAdaptor\cite{zhou2025rankadaptor}通过性能模型辅助搜索剪枝模型的层级秩配置，LoRAPrune\cite{zhang2024loraprune}将LoRA与剪枝过程结合以降低参数更新成本。其中，LoRAPrune主要利用LoRA梯度指导剪枝决策，恢复阶段仍采用统一秩；RankAdaptor的性能模型以离散的模型名称作为输入，未显式刻画剪枝后各层的结构状态，因而难以直接迁移到训练中未出现的模型结构。在此基础上，本文提出LaRA\cite{zhou2026lara}，将层位置、层信息与剪枝状态编码为条件特征，在正式恢复训练前预测秩配置，并通过代理评分模型减少完整微调评估的次数。第4章重点研究结构状态到层级秩配置的可学习映射，以及该映射在不同剪枝状态和基础模型之间的迁移能力。
+针对第\ref{chap:intro}章提出的\textbf{科学问题二}（在线推理算力、时延预算与KV缓存受限下的动态低秩替代与多预算深度路由），本节同样按照“探索思路—宏观方案—现有具体方案及局限”三个层次梳理推理加速领域的相关工作。
 
-\section{大语言模型压缩与压缩后恢复}
-\label{sec:model_compression}
-模型压缩旨在通过减少参数量、计算量或数值精度降低部署成本。经典深度压缩框架综合使用剪枝、量化和编码\cite{han2015deepcompression}。对于大语言模型，模型压缩通常可分为剪枝、量化和知识蒸馏三类，其优化对象分别偏向结构稀疏、数值表示与模型行为迁移。
+\subsection{核心探索思路与宏观技术方案}
+\textbf{探索思路。} 与通过低比特量化（如GPTQ\cite{frantar2022gptq}、AWQ\cite{lin2024awq}、SmoothQuant\cite{xiao2023smoothquant}、OmniQuant\cite{shao2024omniquant}、LLM.int8()\cite{dettmers2022llmint8}）、非结构化稀疏（如SparseGPT\cite{frantar2023sparsegpt}、Wanda\cite{sun2024wanda}）或知识蒸馏（如Hinton蒸馏\cite{hinton2015distilling}、DistilBERT\cite{sanh2019distilbert}、TinyBERT\cite{jiao2020tinybert}、MiniLM\cite{wang2020minilm}、Distilling Step-by-Step\cite{hsieh2023distillingstep}）将模型永久压缩为静态固定计算图不同，条件计算（Conditional Computation）\cite{bengio2013estimating}与动态推理的核心洞察在于：\textbf{大语言模型在处理不同语义复杂度的词元、不同难度的用户请求以及处于自回归解码的不同上下文阶段时，各Transformer模块与网络层对最终预测的贡献具有高度的运行时动态性（Runtime Dynamism）。} 因此，动态推理加速的核心探索思路是：\textbf{在保留基础模型参数主干的前提下，根据运行时隐藏状态、历史KV上下文及外部计算预算，按需激活、近似替代或跳过部分网络模块与层，从而将单次推理的实际计算量与状态开销从固定全网规模解耦出来。}
 
-\subsection{权重剪枝与结构化剪枝}
-SparseGPT\cite{frantar2023sparsegpt}通过二阶近似实现大模型一次性非结构化剪枝，Wanda\cite{sun2024wanda}利用权重幅值与输入激活构造无需重训练的重要性指标。这类方法可以获得较高稀疏率，但不规则稀疏通常需要专用硬件或kernel才能转化为实际加速。
+\textbf{宏观技术方案。} 现有面向密集Transformer的动态推理与深度压缩宏观方案可归纳为以下三类：
+\begin{enumerate}
+    \item \textbf{提前退出（Early Exiting）与词元级二元路由跳过（Token-wise Binary Skipping）：} 在网络中间层引入置信度判别器或轻量级路由器，使简单词元在浅层提前终止计算，或在每一层内仅挑选Top-$k$比例的词元执行模块计算，其余词元直接通过残差连接跳过该模块。
+    \item \textbf{词元级多分支近似计算（Token-wise Multi-Branch Approximate Execution）：} 针对二元“非全即跳”造成表示突变与KV缓存缺失的问题，在完整模块与直接跳过之间引入低秩近似等轻量级计算分支，将离散跳过拓展为多级计算强度选择。
+    \item \textbf{面向深度维度的层裁剪与动态深度路由（Static \& Dynamic Layer Depth Routing）：} 将决策粒度从层内局部词元上升至整个Transformer块（Layer-level），通过校准集静态移除低重要性层，或在运行时根据输入与解码上下文动态挑选满足目标深度预算的子层序列执行。
+\end{enumerate}
 
-相比之下，结构化剪枝直接删除通道、神经元、注意力头或层，更容易获得通用硬件上的时延收益。LLM-Pruner\cite{ma2023llm}利用结构依赖和重要性估计剪除耦合结构，并通过轻量参数恢复性能；SliceGPT\cite{ashkboos2024slicegpt}通过正交变换和维度切片压缩网络宽度；FLAP\cite{an2024flap}依据激活波动进行结构化压缩。针对深度冗余，ShortGPT\cite{men2024shortgpt}使用Block Influence评估Transformer层的重要性，SLEB\cite{song2024sleb}通过逐层删除评估构造层子集，Shortened LLaMA\cite{kim2024shortened}、LaCo\cite{yang2024laco}以及相关层冗余分析\cite{santacroce2023whatmatters}从不同角度说明大语言模型中存在可删除或可组合的层。近期综述也系统讨论了大语言模型压缩中的剪枝、量化、蒸馏和低秩方法\cite{zhu2024compression,wang2024compression}。
-
-结构化剪枝通常造成模型能力下降，因此需要后续恢复。固定秩LoRA是常见恢复方式，但未显式利用各层受损程度的差异。本文第4章将剪枝后的结构状态纳入秩分配，以调整不同层获得的恢复容量。
-
-\subsection{量化}
-GPTQ\cite{frantar2022gptq}使用近似二阶信息进行训练后权重量化；AWQ\cite{lin2024awq}利用激活统计识别显著权重并进行激活感知量化；SmoothQuant\cite{xiao2023smoothquant}通过等价缩放平滑激活离群值，实现W8A8量化；OmniQuant\cite{shao2024omniquant}通过可学习等价变换改善训练后量化；LLM.int8()\cite{dettmers2022llmint8}通过混合精度路径处理离群特征。量化主要降低权重存储、访存带宽及低精度矩阵计算成本，通常不直接改变任务适配参数如何组织，也不决定不同输入执行哪些网络层。因此，它与低秩参数共享和动态路径选择处理的是不同类型的资源开销。
-
-\subsection{知识蒸馏}
-知识蒸馏通过教师模型监督较小学生模型学习输出分布或中间表示\cite{hinton2015distilling}。DistilBERT\cite{sanh2019distilbert}、TinyBERT\cite{jiao2020tinybert}和MiniLM\cite{wang2020minilm}分别从预训练目标、Transformer中间层和自注意力关系等角度压缩语言模型。面向大语言模型，Distilling Step-by-Step\cite{hsieh2023distillingstep}利用模型生成的推理解释增强小模型学习。蒸馏需要额外的教师推理和较大规模的学生训练，且训练结束后得到的独立学生模型参数规模和计算预算相对固定，改变预算通常需要重新蒸馏；动态推理则保留同一基础模型的主要权重，并根据输入或生成状态改变实际执行路径。两者在部署形态和预算适应方式上存在明显差异。
-
-\section{条件计算与动态推理}
+\subsection{提前退出与词元级条件计算方案}
 \label{sec:dynamic_inference}
-参数压缩减少模型的固定开销，而条件计算进一步关注“不同输入是否必须执行完全相同的计算”。其基本思想可追溯到随机神经元条件计算\cite{bengio2013estimating}和稀疏专家模型。Sparsely-Gated MoE\cite{shazeer2017moe}、GShard\cite{lepikhin2021gshard}和Switch Transformer\cite{fedus2022switch}通过路由器仅激活少量专家，使模型参数容量与单样本计算量解耦。对于密集Transformer，动态推理更多表现为提前退出、token级模块跳过和动态层路由。
+在编码器与自回归生成模型中，早期动态推理主要采用\textbf{提前退出（Early Exiting）}机制：DeeBERT\cite{xin2020deebert}、FastBERT\cite{liu2020fastbert}、PABEE\cite{zhou2020bertlosespatience}、Depth-Adaptive Transformer\cite{elbayad2020depthadaptive}以及后续加速工作\cite{li2021acceleratingbert}通过在中间层挂载分类头，当预测熵或连续层一致性达到阈值时提前输出；CALM\cite{schuster2022calm}、FREE\cite{bae2023free}和SkipDecode\cite{delcorro2023skipdecode}进一步将早退扩展至自回归解码，LayerSkip\cite{elhoushi2024layerskip}则结合层早退与自推测解码验证。然而，提前退出强制所有被跳过的层集中在网络深层末端，一旦某词元在第$l$层提前退出，其不仅完全丧失了第$l+1$至$L$层的高阶语义抽象，还会导致深层全部缺失该词元的KV缓存。
 
-\subsection{提前退出}
-DeeBERT\cite{xin2020deebert}在不同Transformer层增加分类器，使简单样本可提前退出；FastBERT\cite{liu2020fastbert}利用自蒸馏和动态退出加速BERT；“BERT Loses Patience”\cite{zhou2020bertlosespatience}通过patience机制根据连续层预测一致性决定退出；Depth-Adaptive Transformer\cite{elbayad2020depthadaptive}学习不同输入的输出深度；后续工作进一步研究BERT类模型的动态加速\cite{li2021acceleratingbert}。CALM\cite{schuster2022calm}将早退思想扩展到语言模型生成，根据置信度动态分配计算。
+为突破前缀深度的限制，研究者转向\textbf{层内词元级路由与激活稀疏}（其思想与稀疏混合专家模型MoE\cite{shazeer2017moe,lepikhin2021gshard,fedus2022switch}对偶）：
+\begin{itemize}
+    \item \textbf{词元容量路由与二元跳过：} Mixture-of-Depths（MoD）\cite{raposo2024mixture}在每个交替Transformer层设定固定的词元容量比例，由线性路由器选择得分最高的词元进入注意力和FFN计算，其余词元完全绕过该层；D-LLM\cite{jiang2024dllm}和AdaInfer\cite{fan2024notall}、FFN-SkipLLM\cite{jaiswal2024ffnskipllm}通过轻量级分类器或激活统计，在每个词元位置动态决定执行或跳过当前层/模块。
+    \item \textbf{神经元级热激活稀疏：} DejaVu\cite{liu2023dejavu}和PowerInfer\cite{song2024powerinfer}利用MLP层中ReLU类激活函数的动态稀疏性，训练预测器在线预测每个词元即将激活的神经元子集，仅加载和计算活跃通道。
+\end{itemize}
 
-提前退出适合具有可用中间预测头的场景，但对于自回归大语言模型存在两点限制：其一，所有后续层被整体跳过，执行深度只能形成前缀；其二，不同decode步的退出位置和KV缓存管理更复杂。由此，研究逐渐转向任意层跳过和更细粒度的条件计算。
+\textbf{现有方案的局限与本文切入点（第\ref{chap:deputy}章）。} 现有词元级动态路由方案（如MoD、D-LLM、AdaInfer）普遍局限于“完整计算”与“完全跳过”的二元动作空间。这种粗糙的二元裁剪带来两个严重缺陷：第一，直接跳过模块使词元完全失去当前层的线性与非线性表示变换，在中等以上跳过比例下极易引发长文本生成困惑度（PPL）劣化；第二，在注意力模块中直接跳过词元会导致该位置无法生成当前层的Key和Value向量，致使后续自回归解码词元无法访问该历史位置，破坏了KV缓存完整性。针对这一瓶颈，本文第\ref{chap:deputy}章提出\textbf{Deputy}\cite{zhou2026deputy}，创新性地复用训练期LoRA的低秩基矩阵$B$并通过最小二乘估计拟合预训练权重，构造出介于完整执行与完全跳过之间的**低秩计算替代分支**，并限制注意力模块仅在完整与低秩分支间路由，配合保存低维键值状态的**混合KV缓存**，实现了计算量削减、表示保持与KV缓存压缩的有机统一。
 
-\subsection{动态层跳过与词元级路由}
-FREE\cite{bae2023free}、SkipDecode\cite{delcorro2023skipdecode}等方法尝试在生成过程中跳过部分层以减少解码开销；LayerSkip\cite{elhoushi2024layerskip}通过训练策略增强早期层预测能力并用于自推测解码；“Not All Layers of LLMs Are Necessary During Inference”\cite{fan2024notall}进一步验证不同输入、任务和生成阶段对层的需求存在差异。Mixture-of-Depths（MoD）\cite{raposo2024mixture}在每层限定token计算容量，由路由器选择部分token执行Transformer块，实现token-level conditional computation。D-LLM\cite{jiang2024dllm}、DejaVu\cite{liu2023dejavu}和PowerInfer\cite{song2024powerinfer}也从动态层/神经元预测或热激活稀疏角度减少推理计算。
-
-上述方法通过词元容量控制、动态层选择或激活稀疏减少计算，提供了多种条件执行机制，但仍存在两方面不足。其一，动作空间较为粗糙：层跳过与MoD类路由多在“完整执行”与“完全跳过”之间二选一，被跳过的词元完全失去当前模块的表示变换，而跳过注意力计算还会使相应词元缺少该层的KV状态，给后续自回归解码带来额外约束；DejaVu与PowerInfer的激活稀疏则主要依赖ReLU类激活函数的稀疏特性与专用算子实现。其二，各方法通常只关注当前步骤的计算量，较少将计算路径的选择与KV缓存等运行时状态的组织联合设计。针对这些不足，本文进一步研究\textbf{中间计算强度的显式构造}，提出动态低秩替代方法Deputy\cite{zhou2026deputy}。该方法利用与预训练权重关联的低秩分支，在完整执行与完全跳过之间提供可训练的近似计算路径，并联合设计注意力执行路径与KV状态表示。具体而言，注意力模块支持完整执行与低秩替代，前馈模块还支持跳过执行，从而根据词元状态调整局部计算强度。第5章将分析该设计对任务性能、计算量和缓存开销的影响。
-
-\section{预算约束的动态深度与生成阶段自适应}
+\subsection{静态深度剪枝与请求级动态深度路由方案}
 \label{sec:budget_dynamic_depth}
-深度压缩方法可以进一步分为静态和动态两类。ShortGPT\cite{men2024shortgpt}、SLEB\cite{song2024sleb}、Shortened LLaMA\cite{kim2024shortened}与LaCo\cite{yang2024laco}等静态方法根据校准数据或层重要性得到固定层子集，部署后所有输入共享同一路径。这种方式实现简单、易于批处理，但无法利用输入之间的难度差异；若需要支持多个计算预算，通常还要保存或配置多个子模型。
+虽然词元级路由提供了细粒度的计算适应性，但由于同一批次或同一序列内的不同词元进入不同分支，容易引发GPU线程束分歧（Warp Divergence）与频繁的张量重排开销，且局部损失惩罚无法直接保证单次请求执行确定数量的网络层。为此，另一类重要研究将粒度提升至**整层深度裁剪与动态层路由**：
+\begin{itemize}
+    \item \textbf{部署前静态深度剪枝：} ShortGPT\cite{men2024shortgpt}定义块影响力（Block Influence, BI）指标衡量层输入输出余弦相似度，一次性移除冗余度最高的固定层集合；Shortened LLaMA\cite{kim2024shortened}基于Taylor一阶导数或PPL变化评估层重要性并永久删层；SLEB\cite{song2024sleb}通过迭代贪心演进搜索最优保留层子集；LaCo\cite{yang2024laco}及相关分析\cite{santacroce2023whatmatters}则将相邻深层参数合并折叠。静态方法计算图规整、硬件加速直接，但对所有输入一视同仁，且支持多档计算预算需存储或配置多套子模型。
+    \item \textbf{运行时输入相关动态深度路由：} PuDDing\cite{wee2025pudding}在运行时根据输入为请求选择预定义的剪枝层配置；DASH\cite{yang2025dash}和FiRST\cite{jain2025first}学习输入条件化的动态层路由器；Adaptive Layer Skipping\cite{luo2025adaptive}探讨了长序列生成中的跳层策略。此外，推测解码方法（如通用推测解码\cite{leviathan2023fast,chen2023accelerating,xia2023speculative}、Draft \& Verify\cite{zhang2024draftverify}、Medusa\cite{cai2024medusa}和EAGLE\cite{li2024eagle}）通过草稿生成与并行验证减少串行步数，与单步前向减少执行深度的动态层路由形成正交互补。
+\end{itemize}
 
-动态方法根据输入实时决定层路径。PuDDing\cite{wee2025pudding}根据输入选择不同剪枝模型或层配置；DASH\cite{yang2025dash}学习与输入相关的动态层选择；FiRST\cite{jain2025first}探索运行时选择少量关键层以加速大模型推理；Adaptive Layer Skipping\cite{luo2025adaptive}进一步研究长生成中的自适应跳层策略。这些工作推动动态深度从“固定稀疏”走向“输入相关稀疏”，但仍存在三个问题。
+\textbf{现有方案的局限与本文切入点（第\ref{chap:buddy}章）。} 现有动态深度方法仍面临三方面挑战：第一，缺乏统一的**单模型多预算硬约束机制**，许多方法仍通过逐层独立伯努利门控加稀疏正则来软性控制期望层数，无法向服务系统保证单次请求严格执行用户指定的$k$个层；第二，多数动态层方法仅在预填充阶段根据初始提示决定一次层掩码，并在整个解码阶段固定复用，忽略了自回归生成过程中随上下文推进而发生的层重要性动态转移；第三，当用户未显式给定计算预算时，缺乏根据输入复杂度自动决策最优深度预算的机制。针对这些瓶颈，本文第\ref{chap:buddy}章提出\textbf{BUDDY}\cite{zhou2026buddy}，通过单次前向硬性Top-$k$路由满足任意请求级深度预算，设计复用首层KV缓存的KV感知规划器在解码阶段低开销地在线重规划执行层，并结合GRPO强化学习训练自适应预算预测器。
 
-第一，已有方法的预算约束作用域不同。MoD在单层内部限制参与计算的词元数量，部分动态层方法则通过稀疏正则或平均浮点运算量目标控制计算；这些约束与请求级的全局执行层数约束具有不同含义。第二，部分方法需要针对不同预算分别训练、搜索或配置模型，增加了多预算服务的维护成本。第三，仅依据初始输入或当前局部隐藏状态的路由，难以充分利用历史上下文变化来更新执行层集合。
+表\ref{tab:related_summary}对上述两大类相关研究与本文四项工作的技术定位进行了系统对比。
 
-上述差异表明，请求级动态深度不仅需要估计层重要性，还需要明确预算作用范围，并处理多预算服务和生成状态更新。本文提出的BUDDY\cite{zhou2026buddy}将深度预算映射为Top-$k$执行层数，在单一模型中支持多个\textbf{请求级全局深度预算}，并利用KV感知规划器从首层KV缓存构造全局上下文摘要，在解码阶段更新层评分。该方法与局部词元路由的区别在于：候选层需要在同一全局预算下联合选择，且选中层数由硬约束确定。该约束保证的是执行层数，而不是端到端时延；实际收益仍需结合系统实现测量。
+{\small\setlength{\tabcolsep}{2.8pt}\renewcommand{\arraystretch}{1.15}
+\begin{longtable}{>{\raggedright\arraybackslash}p{1.65cm}>{\raggedright\arraybackslash}p{2.45cm}>{\raggedright\arraybackslash}p{1.65cm}>{\raggedright\arraybackslash}p{1.75cm}>{\raggedright\arraybackslash}p{2.50cm}>{\raggedright\arraybackslash}p{3.15cm}}
+\caption{两大类相关研究的技术特征对比及本文切入点}\label{tab:related_summary}\\
+\toprule
+所属大类 & 代表方法 & 优化资源 & 决策粒度/时机 & 现有方案局限 & 本文工作与改进机制 \\
+\midrule
+\endfirsthead
+\caption[]{两大类相关研究的技术特征对比及本文切入点（续）}\\
+\toprule
+所属大类 & 代表方法 & 优化资源 & 决策粒度/时机 & 现有方案局限 & 本文工作与改进机制 \\
+\midrule
+\endhead
+低秩训练：参数共享 & VeRA、Tied-LoRA、ShareLoRA、VB-LoRA & 可训练适配参数 & 模块/层，训练期 & 预设单一共享作用域，忽略模块特异性且受限于异构矩阵维度差异 & \textbf{第3章（BSLoRA）：}解耦私有/层内/层间三类分量，提出SS/GT/KE三种跨维形状变换 \\
+\addlinespace
+低秩训练：层级秩分配 & AdaLoRA、DyLoRA、LoRAPrune、RankAdaptor & 层级低秩恢复容量 & 层，训练中或训练前 & 训练期动态裁剪显存高、效果不稳；已有代理搜索缺乏结构状态建模与迁移力 & \textbf{第4章（LaRA）：}融合SVD谱、剪枝率与位置特征，代理评分+RL训练前分配可迁移逐层秩 \\
+\midrule
+推理加速：词元路由 & MoD、D-LLM、AdaInfer & 运行时FLOPs与KV显存 & 词元$\times$模块，推理期 & 二元“非全即跳”丢失模块表示变换，跳过注意力破坏自回归历史KV缓存完整性 & \textbf{第5章（Deputy）：}复用LoRA基+LSE构造低秩近似中间分支，协同设计混合KV缓存 \\
+\addlinespace
+推理加速：深度路由 & ShortGPT、SLEB、PuDDing、DASH & 整网执行深度与端到端时延 & 请求/上下文$\times$层，推理期 & 静态跳层无输入适应性；已有动态方法缺硬预算控制或忽略解码期层重要性漂移 & \textbf{第6章（BUDDY）：}单次前向硬Top-$k$多预算路由，复用首层KV在线重规划+GRPO预算预测 \\
+\bottomrule
+\end{longtable}
+}
 
-\section{其他高效推理技术及其互补关系}
-\subsection{推测解码}
-推测解码利用较小的草稿模型或轻量预测头预先生成候选词元，再由目标模型并行验证，从而减少大模型串行解码次数。Leviathan等\cite{leviathan2023fast}给出了通用推测解码框架，Chen等\cite{chen2023accelerating}在大语言模型上系统验证了该方法；后续Speculative Decoding\cite{xia2023speculative}、Draft \& Verify\cite{zhang2024draftverify}、Medusa\cite{cai2024medusa}和EAGLE\cite{li2024eagle}分别从自推测、多候选头和特征预测等方面改进候选生成质量。推测解码减少目标模型串行前向调用的次数，动态层路由减少单次前向实际执行的层数，二者作用于不同环节，不构成直接替代关系；联合使用的收益与额外开销需要通过端到端实验确定。
-
-\subsection{系统级优化与批处理}
-大语言模型的实际吞吐率还受到算子效率、批处理、显存分页与请求调度影响。FlashAttention\cite{dao2022flashattention,dao2023flashattention2}优化注意力算子，vLLM\cite{kwon2023vllm}优化KV缓存管理与连续批处理，S-LoRA\cite{sheng2024slora}和Punica\cite{chen2024punica}进一步优化多适配器服务中的参数管理与算子执行。因此，算法层面的计算量下降未必带来相同比例的端到端时延下降。本文在第5、6章结合任务性能、理论计算量、KV缓存开销和实际吞吐率进行分析，考察动态路径在具体执行环境中的收益及其限制。
-
-\section{统一评测任务与实验基准}
+\section{实验数据集、评测基准与评价指标详解}
 \label{sec:common_benchmark}
-本文四项研究分别处理参数共享、容量分配、计算选择与预算调度，优化的资源对象各不相同，但都服务于同一个目标：在资源受限条件下保持大语言模型的通用任务能力。为使四项工作的结论可以相互比照，各章采用同一组评测任务和同一套评测口径，并按研究对象补充相应的资源指标。本节集中说明这一共用评测基础，各章实验设置不再重复介绍任务来源，仅说明本章所用的模型、训练语料与资源指标。
 
-\textbf{共用的任务族。} 本文所用任务可分为五类。常识推理是四项工作共用的主要评测族，覆盖BoolQ\cite{clark2019boolq}、PIQA\cite{bisk2020piqa}、HellaSwag\cite{zellers2019hellaswag}、WinoGrande\cite{sakaguchi2021winogrande}、ARC-Easy/ARC-Challenge\cite{clark2018arc}、OpenBookQA\cite{mihaylov2018can}和SocialIQA\cite{sap2019siqa}，分别测试布尔阅读理解、物理常识、情境补全、代词消歧、科学问答与社会常识；这一任务族规模适中、零样本评测稳定，且同时覆盖多种知识类型，适合在不同资源预算下比较模型能力的保持程度。综合知识方面，MMLU\cite{hendrycks2021mmlu}覆盖多学科知识与推理，用于考察参数效率提升是否损害知识容量。数学推理方面，GSM8K\cite{cobbe2021gsm8k}需要多步推理，对计算路径的变化较为敏感。语言建模方面，WikiText-2\cite{merity2017wikitext}和Penn Treebank\cite{marcus1993ptb}以困惑度刻画生成分布的偏移，可发现准确率指标不易暴露的质量退化。指令与摘要数据方面，Alpaca\cite{taori2023stanford}用于指令微调，FLAN-V2\cite{chung2022flanv2}用于检验结论是否依赖单一语料，SAMSum\cite{gliwa2019samsum}及ROUGE\cite{lin2004rouge}用于对话摘要与吞吐率测量。
+为全面、客观地检验本文提出的低秩适配训练方法（第3、4章）与动态推理加速方法（第5、6章）在资源受限条件下的任务能力保持度与系统效率收益，本文采用了一套覆盖指令微调、常识推理、多学科综合知识、数学与逻辑推理、对话摘要以及语言建模的标准化数据集与评测基准体系。本节对所涉及的每一个训练数据集和评测基准的任务定义、**输入形式（Input）**、**期望输出（Output）**以及**评测指标与判优准则（Evaluation Metric \& Criterion）**进行详细说明。
 
-\textbf{统一的评测口径。} 为减少提示模板、答案归一化和似然计算方式的差异对结果比较的影响，第4至6章采用LM Evaluation Harness\cite{gao2023lmeval}构造评测提示并统计结果。常识推理任务报告各任务准确率及其算术平均值；第3章的MMLU同时报告零样本与五样本结果。各章的具体评测设置见相应实验部分。
+\subsection{训练与指令微调数据集详解}
+本文四项研究均遵循指令微调（Instruction Tuning）范式对基础模型进行适配、剪枝恢复或路由联合训练，主要涉及以下三个数据集：
+\begin{enumerate}
+    \item \textbf{Alpaca（Cleaned Stanford Alpaca）\cite{taori2023stanford}：} 本文第3、4、5、6章共同采用的核心指令微调训练集，包含约52,000条高质量指令--响应样本。
+    \begin{itemize}
+        \item \textbf{输入形式：} 由任务指令（Instruction，如“解释光合作用的过程”）和可选的附加输入上下文（Input Context）拼接并套用标准Alpaca提示模板构成的文本序列$x$。
+        \item \textbf{输出形式：} 遵循指令生成的开放式目标文本响应序列$y=(y_1,\dots,y_T)$。
+        \item \textbf{训练目标与作用：} 最小化目标响应词元序列的条件自回归交叉熵损失$\mathcal{L}_{\mathrm{CE}} = -\sum_{t=1}^T \log P(y_t \mid x, y_{<t})$，用于赋予基础模型通用的指令遵循与多任务零样本泛化能力。
+    \end{itemize}
+    \item \textbf{FLAN-V2（CoT Subset）\cite{chung2022flanv2}：} 第3章用于检验低秩参数共享方法跨训练语料鲁棒性的辅助指令微调集。
+    \begin{itemize}
+        \item \textbf{输入形式：} 融合了多样化任务模板与思维链（Chain-of-Thought, CoT）引导提示的复杂推理指令文本。
+        \item \textbf{输出形式：} 包含逐步推理过程及最终结论的目标文本序列。
+        \item \textbf{训练目标与作用：} 与Alpaca完全独立地训练模型，验证多粒度共享结构在不同分布微调语料下是否仍能稳定保持常识推理性能。
+    \end{itemize}
+    \item \textbf{SAMSum\cite{gliwa2019samsum}：} 第5章与第6章用于长上下文生成质量评估、KV缓存显存测量及端到端解码吞吐率测试的对话摘要数据集（包含约14,732条训练对话与819条测试对话）。
+    \begin{itemize}
+        \item \textbf{输入形式：} 多名参与者之间带有口语化特征的多轮日常聊天对话文本（Dialogue）。
+        \item \textbf{输出形式：} 高度凝练、准确概括对话核心事件与人物意图的第三人称简短摘要文本（Summary）。
+        \item \textbf{评测指标与判优准则：} 采用文本生成质量指标\textbf{ROUGE-1、ROUGE-2和ROUGE-L}\cite{lin2004rouge}（分别衡量生成摘要与参考摘要之间的单字一元语法、二元语法重叠F1值以及最长公共子序列F1值，\textbf{数值越高越好$\uparrow$}），同时在该数据集的长序列生成过程中实测GPU解码吞吐量（Tokens/s，$\uparrow$）与KV缓存显存占用（MB/GB，$\downarrow$）。
+    \end{itemize}
+\end{enumerate}
 
-表\ref{tab:common_benchmark}给出各项任务在四项工作中的使用情况。四项工作在BoolQ、PIQA、HellaSwag、WinoGrande、ARC-Easy、ARC-Challenge和OpenBookQA七个常识推理任务上完全重叠，因此可以在同一任务族上比较不同资源配置方式的效果；差异主要体现在各章补充的任务与资源指标上：第3章关注适配参数规模，因而补充MMLU考察知识保持；第4章研究剪枝恢复，沿用其中七个常识推理任务以与剪枝恢复工作的通行设置保持一致；第5、6章进入在线推理，因而补充理论计算量、执行比例与实际吞吐率等运行时指标，其中第5章还报告困惑度与KV缓存开销。
+\subsection{零样本常识推理评测基准（Commonsense Reasoning Benchmarks）详解}
+零样本常识推理（Zero-Shot Commonsense Reasoning）是贯穿本文第3、4、5、6全部四个主章节的核心共同评测锚点。为消除人工提示工程差异，本文统一采用开源标准评测框架\textbf{LM Evaluation Harness（lm-eval-harness）}\cite{gao2023lmeval}。在该评测协议下，对于给定的问题或前缀$x$以及$K$个候选选项$\{c_1, \dots, c_K\}$，模型分别计算每个候选选项在给定前缀下的长度归一化条件对数似然得分：
+\begin{equation}
+\mathrm{Score}(c_k \mid x) = \frac{1}{|c_k|} \sum_{t=1}^{|c_k|} \log P_{\Theta}(c_{k,t} \mid x, c_{k,<t}),
+\end{equation}
+并选取似然得分最高的选项$\hat{k} = \arg\max_k \mathrm{Score}(c_k \mid x)$作为预测答案。该任务族包含以下8个标准基准（判优准则均为\textbf{分类准确率 Accuracy，数值越高越好$\uparrow$}）：
 
-{\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.15}
-\begin{longtable}{>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{3.3cm}cccc}
-\caption{本文四项研究共用的评测任务与资源指标}\label{tab:common_benchmark}\\
+\begin{enumerate}
+    \item \textbf{BoolQ（Boolean Questions）\cite{clark2019boolq}：} 自然阅读理解是非问答基准（验证集3,270题）。
+    \begin{itemize}
+        \item \textbf{输入：} 一段维基百科背景段落（Passage）以及一个自然产生的复杂是非问题（Question）。
+        \item \textbf{输出与判优：} 二分类选项\texttt{\{Yes, No\}}；预测标签与真实布尔答案一致则判为正确，统计总体准确率（Acc. $\uparrow$）。
+    \end{itemize}
+    \item \textbf{PIQA（Physical Interaction Question Answering）\cite{bisk2020piqa}：} 物理世界交互常识问答基准（验证集1,838题）。
+    \begin{itemize}
+        \item \textbf{输入：} 一个日常物理操作目标（Goal，如“如何用日常物品制作临时漏斗”）。
+        \item \textbf{输出与判优：} 两个候选物理解决方案\texttt{\{Solution 1, Solution 2\}}；模型通过似然打分选出符合物理规律的方案，统计准确率（Acc. $\uparrow$）。
+    \end{itemize}
+    \item \textbf{HellaSwag\cite{zellers2019hellaswag}：} 具有对抗性负样本的日常情境常识完形填空基准（验证集10,042题）。
+    \begin{itemize}
+        \item \textbf{输入：} 来自活动网（ActivityNet）或WikiHow的一段事件上下文描述前缀。
+        \item \textbf{输出与判优：} 四个候选后续事件结局句子（其中三个为对抗生成的高迷惑性错误结局）；按长度归一化对数似然选出最合理结局，统计准确率（Acc. $\uparrow$）。
+    \end{itemize}
+    \item \textbf{WinoGrande\cite{sakaguchi2021winogrande}：} 大规模对抗性威诺格拉德模式代词消歧基准（验证集1,267题）。
+    \begin{itemize}
+        \item \textbf{输入：} 包含两个候选名词实体和一个指代空白（\texttt{\_}）的复杂常识句子。
+        \item \textbf{输出与判优：} 两个候选指代实体选项\texttt{\{Option 1, Option 2\}}；比较将两个选项填入空白后的条件似然得分，统计消歧准确率（Acc. $\uparrow$）。
+    \end{itemize}
+    \item \textbf{ARC-Easy 与 ARC-Challenge（AI2 Reasoning Challenge）\cite{clark2018arc}：} 美国小学至初中科学考试多项选择问答基准（ARC-Easy含2,376题基础科学题，ARC-Challenge含1,172题仅靠检索或词共现无法解决的高难度推理科学题）。
+    \begin{itemize}
+        \item \textbf{输入：} 一个自然科学问题题干（Question）。
+        \item \textbf{输出与判优：} 四个候选答案选项\texttt{\{A, B, C, D\}}；按长度归一化对数似然选择最优项，分别统计Easy与Challenge子集的准确率（Acc. $\uparrow$）。
+    \end{itemize}
+    \item \textbf{OpenBookQA（OBQA）\cite{mihaylov2018can}：} 开卷科学事实与多步常识结合问答基准（测试集500题）。
+    \begin{itemize}
+        \item \textbf{输入：} 需要结合核心科学事实与日常世界常识进行多跳推理的问题题干。
+        \item \textbf{输出与判优：} 四个候选答案选项\texttt{\{A, B, C, D\}}；以长度归一化对数似然最高者为准，统计准确率（Acc. $\uparrow$）。
+    \end{itemize}
+    \item \textbf{SocialIQA（SIQA）\cite{sap2019siqa}：} 社交互动与人类心理意图常识推理基准（验证集1,954题，用于第3、5、6章）。
+    \begin{itemize}
+        \item \textbf{输入：} 一段描述人类社交行为的情境（Context）及关于人物动机、情绪反应或后续行为的问题。
+        \item \textbf{输出与判优：} 三个候选答案选项\texttt{\{A, B, C\}}；选出最大似然选项，统计准确率（Acc. $\uparrow$）。
+    \end{itemize}
+\end{enumerate}
+
+\subsection{综合学科知识、数学推理与专业阅读理解基准详解}
+除常识推理外，本文还在各章引入了对知识容量和长链路逻辑推演更为敏感的专项评测基准：
+\begin{enumerate}
+    \item \textbf{MMLU（Massive Multitask Language Understanding）\cite{hendrycks2021mmlu}：} 大规模多任务多学科知识理解基准（涵盖STEM、人文社科、专业医学与法律等57个学科，共约14,042道测试题，用于第3、5章）。
+    \begin{itemize}
+        \item \textbf{输入：} 零样本（0-shot）或带有5个学科示例的少样本（5-shot）学科专业问题及四个选项描述。
+        \item \textbf{输出与判优：} 模型在四个选项标记字母\texttt{\{A, B, C, D\}}上的输出对数概率；选取概率最高者并与标准答案比对，计算57个学科的宏平均准确率（Macro-Avg Acc. $\uparrow$）。
+    \end{itemize}
+    \item \textbf{GSM8K（Grade School Math 8K）\cite{cobbe2021gsm8k}：} 高质量小学数学应用题多步推理基准（测试集1,319题，用于第3、5、6章）。
+    \begin{itemize}
+        \item \textbf{输入：} 需要2至8步初等算术运算求解的自然语言数学应用题题干。
+        \item \textbf{输出与判优：} 自回归生成的逐步算术推导过程（思维链）以及在特定分隔符（如\texttt{\#\#\#\#}）后给出的最终数值答案；采用\textbf{精确匹配准确率（Exact Match, EM $\uparrow$）}判优，仅当提取出的最终数值与标准答案完全一致时计为正确。
+    \end{itemize}
+    \item \textbf{MedQA\cite{jin2020disease}：} 专业医疗执业资格考试（USMLE）多选问答基准（用于第5章）。
+    \begin{itemize}
+        \item \textbf{输入：} 详细的临床患者病史、体征描述及医学诊断/治疗问题。
+        \item \textbf{输出与判优：} 四个或五个专业医学候选选项；按对数似然得分选择最优项，以准确率（Acc. $\uparrow$）判优。
+    \end{itemize}
+    \item \textbf{COPA（Choice of Plausible Alternatives）\cite{gordon2012copa}：} 因果关系常识推理基准（来自SuperGLUE，用于第5章）。
+    \begin{itemize}
+        \item \textbf{输入：} 一个前提事件句子（Premise）以及因果提问方向（询问原因“What was the cause of this?”或结果“What happened as a result?”）。
+        \item \textbf{输出与判优：} 两个候选事件句子；比较两者的条件对数似然得分，以准确率（Acc. $\uparrow$）判优。
+    \end{itemize}
+    \item \textbf{LogiQA\cite{liu2020logiqa}：} 国家公务员考试逻辑推理阅读理解基准（用于第5章）。
+    \begin{itemize}
+        \item \textbf{输入：} 一段包含严密逻辑演绎关系的论述段落及逻辑推理问题。
+        \item \textbf{输出与判优：} 四个候选逻辑结论选项\texttt{\{A, B, C, D\}}；以准确率（Acc. $\uparrow$）判优。
+    \end{itemize}
+    \item \textbf{CoQA（Conversational Question Answering）\cite{reddy2019coqa}：} 多轮对话式机器阅读理解基准（用于第5章）。
+    \begin{itemize}
+        \item \textbf{输入：} 一篇故事背景文章（Passage）、前序多轮问答历史以及当前轮次的问题。
+        \item \textbf{输出与判优：} 模型生成的自由文本简短回答；通过计算预测答案与人工参考答案之间的词元级重叠度（F1/Accuracy $\uparrow$）判优。
+    \end{itemize}
+\end{enumerate}
+
+\subsection{语言建模困惑度基准（Language Modeling Perplexity）详解}
+在动态推理加速（如第5章Deputy和第6章动机分析）中，仅靠离散分类准确率有时难以察觉连续概率分布的轻微退化。为此，本文引入两个经典的语言建模基准评估生成分布保真度：
+\begin{enumerate}
+    \item \textbf{WikiText-2\cite{merity2017wikitext} 与 Penn Treebank（PTB）\cite{marcus1993ptb}：} 分别构建自优质维基百科长文章与华尔街日报语料的标准语言建模测试集。
+    \begin{itemize}
+        \item \textbf{输入：} 连续的长文本词元序列$X = (x_1, x_2, \dots, x_N)$（按固定滑动窗口或上下文长度切分）。
+        \item \textbf{输出与判优准则：} 模型在每一个位置$t$预测下一个真实词元$x_t$的条件概率$P_{\Theta}(x_t \mid x_{<t})$，并据此计算整个测试集上的\textbf{困惑度（Perplexity, PPL）}：
+        \begin{equation}
+        \mathrm{PPL}(X) = \exp\left( -\frac{1}{N} \sum_{t=1}^{N} \log P_{\Theta}(x_t \mid x_{<t}) \right).
+        \end{equation}
+        \textbf{PPL数值越低越好（$\downarrow$）}：PPL越低，说明动态跳过或低秩替代后的模型对真实自然语言序列的预测置信度越高、语言生成分布越稳定。
+    \end{itemize}
+\end{enumerate}
+
+\subsection{数据集规格与资源评估指标汇总表}
+表\ref{tab:benchmark_details}全面汇总了本文所使用的全部训练数据集与评测基准的输入输出规格、评估指标、判优方向及应用章节；表\ref{tab:resource_metrics}则总结了与任务质量指标配合使用的参数、计算与运行时系统资源指标。
+
+{\footnotesize\setlength{\tabcolsep}{2.5pt}\renewcommand{\arraystretch}{1.15}
+\begin{longtable}{>{\raggedright\arraybackslash}p{1.9cm}>{\raggedright\arraybackslash}p{1.6cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{2.3cm}c}
+\caption{本文使用的训练数据集与评测基准详细规格、输入输出及判优准则汇总}\label{tab:benchmark_details}\\
 \toprule
-类别 & 任务/指标 & 第3章 & 第4章 & 第5章 & 第6章 \\
+数据集/基准 & 任务类别 & 输入形式（Input） & 输出形式（Output） & 评测指标与判优准则 & 涉及章节 \\
 \midrule
 \endfirsthead
-\caption[]{本文四项研究共用的评测任务与资源指标（续）}\\
+\caption[]{本文使用的训练数据集与评测基准详细规格、输入输出及判优准则汇总（续）}\\
 \toprule
-类别 & 任务/指标 & 第3章 & 第4章 & 第5章 & 第6章 \\
+数据集/基准 & 任务类别 & 输入形式（Input） & 输出形式（Output） & 评测指标与判优准则 & 涉及章节 \\
 \midrule
 \endhead
-常识推理 & BoolQ、PIQA、HellaSwag、WinoGrande、ARC-E/C、OBQA & \checkmark & \checkmark & \checkmark & \checkmark \\
-& SocialIQA & \checkmark & & \checkmark & \checkmark \\
+\textbf{Alpaca} & 指令微调训练 & 任务指令 + 可选上下文（52K条） & 遵循指令的自由文本响应 & 交叉熵损失 $\mathcal{L}_{\mathrm{CE}}$ ($\downarrow$) & 3, 4, 5, 6 \\
 \addlinespace
-综合知识 & MMLU & \checkmark & & \checkmark & \\
-& MedQA、COPA、LogiQA、CoQA & & & \checkmark & \\
+\textbf{FLAN-V2} & 思维链微调 & 多任务思维链（CoT）指令提示 & 逐步推理过程 + 结论文本 & 交叉熵损失 $\mathcal{L}_{\mathrm{CE}}$ ($\downarrow$) & 3 \\
 \addlinespace
-数学推理 & GSM8K & \checkmark & & \checkmark & \checkmark \\
-\addlinespace
-语言建模 & WikiText-2、Penn Treebank & & & \checkmark & \\
-\addlinespace
-指令/摘要数据 & Alpaca & \checkmark & \checkmark & \checkmark & \checkmark \\
-& FLAN-V2 & \checkmark & & & \\
-& SAMSum & & & \checkmark & \checkmark \\
+\textbf{SAMSum} & 多轮对话摘要 & 多人日常多轮聊天对话文本 & 概括对话核心内容的简短摘要 & ROUGE-1/2/L ($\uparrow$)；吞吐率 ($\uparrow$) & 5, 6 \\
 \midrule
-参数类指标 & 可训练参数量 & \checkmark & \checkmark & & \\
+\textbf{BoolQ} & 是非阅读理解 & 维基百科段落 + 自然是非问题 & 二分类选项 \texttt{\{Yes, No\}} & 零样本准确率 Acc. ($\uparrow$) & 3, 4, 5, 6 \\
 \addlinespace
-计算类指标 & 理论计算量（FLOPs） & & & \checkmark & \checkmark \\
-& 执行层数/分支比例 & & & \checkmark & \checkmark \\
+\textbf{PIQA} & 物理交互常识 & 日常物理操作目标（Goal） & 两个候选物理解决方案（二选一） & 零样本准确率 Acc. ($\uparrow$) & 3, 4, 5, 6 \\
 \addlinespace
-运行时指标 & KV缓存开销 & & & \checkmark & \\
-& 端到端吞吐率/时延 & & & \checkmark & \checkmark \\
+\textbf{HellaSwag} & 情境完形填空 & 事件或活动上下文描述前缀 & 四个候选后续结局句子（四选一） & 长度归一化似然 Acc. ($\uparrow$) & 3, 4, 5, 6 \\
+\addlinespace
+\textbf{WinoGrande} & 代词指代消歧 & 含指代空白与两候选实体的句子 & 两个候选被指代名词实体（二选一） & 条件似然比较 Acc. ($\uparrow$) & 3, 4, 5, 6 \\
+\addlinespace
+\textbf{ARC-Easy} & 基础科学问答 & 小学/初中基础自然科学考题 & 四个候选答案选项 \texttt{\{A,B,C,D\}} & 长度归一化似然 Acc. ($\uparrow$) & 3, 4, 5, 6 \\
+\addlinespace
+\textbf{ARC-Chall.} & 高难科学推理 & 需多步推理的挑战性科学考题 & 四个候选答案选项 \texttt{\{A,B,C,D\}} & 长度归一化似然 Acc. ($\uparrow$) & 3, 4, 5, 6 \\
+\addlinespace
+\textbf{OpenBookQA} & 开卷科学常识 & 核心科学事实 + 常识推理问题 & 四个候选答案选项 \texttt{\{A,B,C,D\}} & 长度归一化似然 Acc. ($\uparrow$) & 3, 4, 5, 6 \\
+\addlinespace
+\textbf{SocialIQA} & 社交意图常识 & 社交互动情境 + 动机/反应提问 & 三个候选答案选项 \texttt{\{A,B,C\}} & 长度归一化似然 Acc. ($\uparrow$) & 3, 5, 6 \\
+\midrule
+\textbf{MMLU} & 57学科知识 & 0-shot/5-shot多学科专业考题 & 四个选项标记字母 \texttt{\{A,B,C,D\}} & 57学科宏平均 Acc. ($\uparrow$) & 3, 5 \\
+\addlinespace
+\textbf{GSM8K} & 数学多步推理 & 小学多步算术应用题自然语言题干 & 思维链算术推导步 + 最终数值 & 最终数值精确匹配 EM ($\uparrow$) & 3, 5, 6 \\
+\addlinespace
+\textbf{MedQA} & 临床医学问答 & 患者临床病史描述 + 诊疗问题 & 四至五个专业医学诊断选项 & 对数似然选择 Acc. ($\uparrow$) & 5 \\
+\addlinespace
+\textbf{COPA} & 因果常识推理 & 前提事件句 + 原因/结果提问方向 & 两个候选因果事件句（二选一） & 条件似然比较 Acc. ($\uparrow$) & 5 \\
+\addlinespace
+\textbf{LogiQA} & 演绎逻辑推理 & 逻辑论证段落 + 演绎推理提问 & 四个候选逻辑结论选项 \texttt{\{A,B,C,D\}} & 对数似然选择 Acc. ($\uparrow$) & 5 \\
+\addlinespace
+\textbf{CoQA} & 对话阅读理解 & 背景故事段落 + 多轮历史问答 & 当前轮次问题的自由文本回答 & 词元级重叠准确率/F1 ($\uparrow$) & 5 \\
+\midrule
+\textbf{WikiText-2} & 语言建模评估 & 维基百科长文档连续词元序列 & 逐词元下一词预测概率分布 & 困惑度 Perplexity, PPL ($\downarrow$) & 5, 6 \\
+\addlinespace
+\textbf{PTB} & 语言建模评估 & 华尔街日报语料连续词元序列 & 逐词元下一词预测概率分布 & 困惑度 Perplexity, PPL ($\downarrow$) & 5, 6 \\
 \bottomrule
 \end{longtable}
 }
 
-需要说明的是，上述任务用于衡量资源配置方式的相对优劣，而非追求单项任务的最高准确率；各章所用基础模型与训练语料并不完全相同，因此跨章数值不宜直接相互比较，具体设置见各章实验部分。尽管如此，四项研究均统一以Alpaca指令微调与七至八项零样本常识推理基准作为核心评测锚点，且第3至6章的实验或扩展验证均覆盖了7B/8B与13B规模的Llama家族模型，从而保证了各章结论在模型规模与任务族上的连续性。任务指标与资源指标共同刻画方法的性能--开销折衷，避免仅凭单项准确率或理论计算量判断方法的有效性。
-
-\section{现有研究不足与本文切入点}
-\label{sec:gap_summary}
-综合以上研究，大语言模型高效化已经覆盖参数适配、模型压缩、算子优化和动态推理等多个层面。围绕资源需求的结构非均匀性与运行时动态性，现有方法仍有以下问题需要进一步研究。
-
-\textbf{第一，多粒度共享与模块特异性的协调。} 现有低秩共享方法证明了LoRA的压缩与复用空间，但预先固定单一共享作用域难以同时利用层内和跨层相关性。第3章研究模块私有、层内共享与层间共享分量的协同表示，分析不同共享范围对参数效率与任务性能的影响。
-
-\textbf{第二，剪枝结构状态与恢复容量的关联建模。} AdaLoRA等方法在训练中调整秩，RankAdaptor等方法针对剪枝模型搜索层级配置。在不同剪枝状态之间复用配置策略，还需要建立结构特征与恢复性能之间的关联。第4章研究状态条件化的层级秩预测与代理评分，以降低恢复配置的搜索成本。
-
-\textbf{第三，局部近似计算与历史状态维护的联合设计。} 现有条件计算方法主要通过选择词元、层或激活单元调整执行路径。第5章进一步构造与预训练权重关联的低秩近似分支，使不同词元能够选择不同的局部计算强度，并通过混合KV表示维护动态注意力所需的历史状态。
-
-\textbf{第四，全局深度约束与生成状态自适应的结合。} 静态深度方法能够控制执行层数，但无法依据输入调整层集合；局部容量约束和平均计算量约束也不能直接替代请求级深度预算。第6章研究单模型多预算下的全局层选择，并根据自回归上下文更新路径，以同时满足深度约束和生成阶段的适应性要求。
-
-从式\eqref{eq:thesis_resource_allocation}的视角看，上述四点不足可归结为同一类问题：现有方法大多对所有层、模块或输入采用统一的资源配置，或仅以单一、固定的状态变量作为配置依据，未能充分利用模块结构、剪枝状态、词元状态与解码上下文等可观测状态之间的差异。第3至6章依次以这四类状态为条件，分别研究参数共享、容量分配、计算选择与预算调度。为了更清晰地呈现各类方法与本文工作的关系，表\ref{tab:related_summary}从资源对象、决策粒度/时机以及约束形式与作用域等维度进行总结。
-
-{\small\setlength{\tabcolsep}{2.8pt}\renewcommand{\arraystretch}{1.12}
-\begin{longtable}{>{\raggedright\arraybackslash}p{1.55cm}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{1.65cm}>{\raggedright\arraybackslash}p{1.75cm}>{\raggedright\arraybackslash}p{2.55cm}>{\raggedright\arraybackslash}p{3.15cm}}
-\caption{相关研究的资源配置维度及本文切入点}\label{tab:related_summary}\\
+\begin{table}[htbp]
+\centering
+\caption{本文中与任务性能配合评估的四类核心受限资源指标}
+\label{tab:resource_metrics}
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lllll}
 \toprule
-研究方向 & 代表方法 & 资源对象 & 决策粒度/时机 & 约束形式与作用域 & 与本文工作的关系 \\
+资源维度 & 具体评价指标 & 物理含义与统计方式 & 判优方向 & 应用章节 \\
 \midrule
-\endfirsthead
-\caption[]{相关研究的资源配置维度及本文切入点（续）}\\
-\toprule
-研究方向 & 代表方法 & 资源对象 & 决策粒度/时机 & 约束形式与作用域 & 与本文工作的关系 \\
-\midrule
-\endhead
-LoRA参数共享 & VeRA、Tied-LoRA、ShareLoRA、VB-LoRA & 参数 & 模块/层，训练期 & 参数压缩或固定共享作用域 & 第3章联合建模私有、层内和层间分量 \\
-\addlinespace
-秩自适应 & AdaLoRA、DyLoRA、IncreLoRA、RankAdaptor & 参数容量 & 模块/层，训练期或恢复前 & 全局秩预算或配置搜索 & 第4章面向剪枝结构状态学习可迁移的层级秩分配 \\
-\addlinespace
-结构/深度剪枝 & LLM-Pruner、ShortGPT、SLEB、Shortened LLaMA & 参数与计算 & 通道/层，部署前 & 固定压缩率或固定深度 & 第4章恢复非均匀结构损伤；第6章动态选择执行层 \\
-\addlinespace
-词元条件计算 & MoD & 计算 & 词元$\times$层，运行时 & 单层词元数量硬约束 & 第5章构造低秩近似分支，增加中间计算强度 \\
-\addlinespace
-动态层路由 & D-LLM、PuDDing、DASH、FiRST & 计算 & 输入/词元$\times$层，运行时 & 路由策略、惩罚项或目标计算量 & 第6章采用请求级全局Top-$k$深度约束 \\
-\addlinespace
-KV缓存压缩 & H$_2$O、StreamingLLM、SnapKV、PyramidKV & 运行时状态 & 词元/层，运行时 & 缓存预算 & 为第5章混合KV缓存与第6章KV感知路由提供背景 \\
-\addlinespace
-推测解码 & Speculative Decoding、Medusa、EAGLE & 计算与时延 & 解码词元块，运行时 & 候选生成与验证策略 & 与第5、6章减少单次前向计算的方案互补 \\
-\addlinespace
-\textbf{本文：Deputy} & 第5章 & 计算与运行时状态 & 词元$\times$模块，运行时 & 分支比例软约束 & 完整执行、低秩替代与跳过等多级计算强度选择 \\
-\addlinespace
-\textbf{本文：BUDDY} & 第6章 & 计算 & 上下文$\times$层，运行时 & 全局深度硬约束 & 单模型支持多预算，并在解码过程中更新路由 \\
+适配参数规模 & 可训练参数量（\# Params, M） & 单个任务适配器需训练和存储的参数总数及相对标准LoRA比例 & 越少越好 ($\downarrow$) & 第3、4章 \\
+理论计算开销 & 浮点运算量（FLOPs, GFLOPs） & 单次推理前向传播的矩阵乘法浮点运算次数及相对稠密模型比例 & 越低越好 ($\downarrow$) & 第5、6章 \\
+运行时状态显存 & KV缓存存储开销（MB / GB / \%） & 自回归推理过程中保存历史词元Key/Value张量占用的GPU显存 & 越低越好 ($\downarrow$) & 第5章 \\
+实际系统加速 & 解码吞吐率（Tokens/s）与加速比 & A100等GPU上实测的预填充/解码每秒处理词元数及端到端加速比 & 越高越好 ($\uparrow$) & 第5、6章 \\
 \bottomrule
-\end{longtable}
-}
+\end{tabular}}
+\end{table}
 
-\section{本章小结}
-本章从参数、计算和运行时状态三类开销出发，回顾了参数高效微调、模型压缩、条件计算与动态推理的主要技术。相关方法在决策粒度、配置时机和预算作用范围上存在实质差异：参数量、理论计算量、执行层数、KV缓存和实际时延分别描述不同资源，不能相互替代。现有方法的共同局限在于资源配置与可观测状态的耦合不足：参数高效微调多为各模块独立配置统一秩的适配器，压缩后恢复较少依据剪枝状态分配容量，条件计算在“完整执行”与“完全跳过”之间缺少中间选项，动态深度方法则难以同时满足请求级预算与解码阶段的路径更新。上述比较界定了后续各章的研究边界，也为分别评价任务性能、参数效率、计算节省、缓存开销与端到端吞吐提供了依据。
+需要说明的是，上述任务指标与资源指标共同刻画了各方法在“模型任务质量—资源消耗成本”之间的帕累托折衷（Pareto Trade-off）。尽管各章研究按时间演进采用了不同代际的开源基座模型，但四项研究均统一以Alpaca指令微调与零样本常识推理基准作为核心评测锚点，且第3至6章的实验或扩展验证均覆盖了7B/8B与13B规模的Llama家族模型，从而保证了全文实验结论在模型规模与任务族上的可比性与连续性。

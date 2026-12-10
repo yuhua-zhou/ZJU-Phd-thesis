@@ -25,7 +25,7 @@
 
 针对这一问题，本文提出层级低秩容量分配框架LaRA\cite{zhou2026lara}。LaRA将逐层秩配置建模为由结构状态条件化的架构搜索问题：使用层位置、剪枝比例和奇异值特征描述剪枝后的模型状态，以性能评分模型（Scoring Model）近似候选配置的恢复性能，再由秩分配器（Rank Allocator）在预算约束下生成逐层配置。与在恢复训练过程中动态调整秩的AdaLoRA\cite{zhang2023adalora}、DyLoRA\cite{valipour2023dylora}等方法相比，LaRA将配置决策前移到正式恢复训练之前，从而避免为大量候选配置重复执行完整恢复训练；其跨剪枝设置和跨模型的迁移能力则由后续实验单独检验。
 
-在第\ref{sec:thesis_framework}节的统一框架下，本章对应式\eqref{eq:thesis_resource_allocation}的第二个实例：以剪枝状态$\mathbf p$、层信息与层位置$l$为状态，以逐层秩$(r_1,\ldots,r_L)$为动作，以LoRA参数成本$C_{\mathrm{param}}$为容量预算。与第\ref{chap:bslora}章改变参数的组织方式不同，本章在参数总量受限时改变容量在网络深度方向上的分布。
+围绕第\ref{sec:scientific_problem}节提出的科学问题一（训练期低秩参数高效建模与容量分配），本章聚焦于其第二个子问题（子问题 1.2）：以逐层奇异值谱、剪枝比例与层位置描述模型结构状态，在给定可训练参数总预算约束下，研究训练前的非均匀逐层秩$(r_1,\ldots,r_L)$分配机制。与第\ref{chap:bslora}章改变低秩参数的跨模块共享组织方式相配合，本章在参数总量受限时优化低秩容量在网络深度方向上的分布。
 
 \section{结构化剪枝与恢复阶段}
 \subsection{LLM-Pruner三阶段流程}
@@ -73,7 +73,7 @@ P(r)=\sum_{l=1}^{L}\sum_{m\in\mathcal M_l}r_l\left(d^{\mathrm{in}}_{l,m}+d^{\mat
 \mathrm{s.t.}\;P(r)\le B,
 \label{eq:lara_objective}
 \end{equation}
-其中$f$表示层信息、位置与剪枝状态特征。式\eqref{eq:lara_objective}即式\eqref{eq:thesis_resource_allocation}在剪枝恢复场景中的具体形式：状态$\mathbf z$由特征$f$刻画，动作$\mathbf a$为逐层秩配置$r$，成本为LoRA参数成本$P(r)$。为降低搜索复杂度，实际策略优化使用归一化秩总和作为容量预算的代理，并通过非对称惩罚约束候选配置；由于剪枝后各层的输入、输出维度可能不同，该代理与实际参数量并不完全等价。搜索空间规模为$|\mathcal A|^L$，对所有配置逐一进行LoRA训练与评测成本过高。因此，LaRA以性能评分模型$\mathcal F(f,r)$预测配置性能，以秩分配器$\mathcal P(f)$生成配置，从而减少搜索阶段需要执行的完整恢复训练次数。
+其中$f$表示层信息、位置与剪枝状态特征。式\eqref{eq:lara_objective}将层级低秩容量分配形式化为受参数预算$B$约束的组合优化问题：给定结构特征$f$，寻找最大化下游恢复性能的逐层秩配置$r$。为降低搜索复杂度，实际策略优化使用归一化秩总和作为容量预算的代理，并通过非对称惩罚约束候选配置；由于剪枝后各层的输入、输出维度可能不同，该代理与实际参数量并不完全等价。搜索空间规模为$|\mathcal A|^L$，对所有配置逐一进行LoRA训练与评测成本过高。因此，LaRA以性能评分模型$\mathcal F(f,r)$预测配置性能，以秩分配器$\mathcal P(f)$生成配置，从而减少搜索阶段需要执行的完整恢复训练次数。
 
 \subsection{总体流程}
 图\ref{lara:fig:overview}给出了整体流程。LaRA首先使用LLM-Pruner完成依赖发现和结构剪枝，再逐层提取位置、剪枝率与SVD信息特征。异构特征经编码和融合形成统一表示，秩分配器将层序列作为输入，为每层输出离散秩；性能评分模型则估计候选配置在多个任务上的表现，并与预算偏差共同构成策略优化的奖励。完成辅助模型训练后，对于一个新的剪枝模型，LaRA先根据其结构状态采样候选配置，再选择满足预算且预测奖励较高的配置执行正式LoRA恢复训练。辅助模型的预测不会替代最终恢复实验，最终性能仍以选定配置的实际微调结果为准。
@@ -219,7 +219,7 @@ LaRA的适用范围受到候选秩集合、评分数据覆盖和预算代理形�
 
 按本章统一的汇总口径（表\ref{lara:tab:llama7b}--表\ref{lara:tab:unseen_model}共18组模型--剪枝设置，指标为七项常识推理任务的平均准确率），LaRA在全部18组设置中的平均准确率均不低于四种对比方法的最优值，平均高出0.33个百分点；同时相对固定秩$r=8$的LoRA平均减少16.5\%可训练参数，相对AdaLoRA平均减少44.3\%。若按恢复率$\rho=(\mathrm{Acc}_{\mathrm{tuned}}-\mathrm{Acc}_{\mathrm{pruned}})/(\mathrm{Acc}_{\mathrm{dense}}-\mathrm{Acc}_{\mathrm{pruned}})$衡量，即剪枝造成的性能损失中被恢复的比例，LaRA平均为47.98\%，固定秩LoRA为43.33\%，前者高4.6个百分点。上述数值均由表中数据直接汇总。分布外剪枝率与跨模型实验进一步表明，秩分配器无需重新训练即可为未见剪枝率和未见模型生成具有竞争力的配置；其适用范围与局限见第\ref{sec:lara_limitation}节。
 
-从式\eqref{eq:thesis_resource_allocation}的视角看，LaRA以剪枝后的结构状态为条件，在$C_{\mathrm{param}}$预算内重新分配低秩容量。但该配置在恢复训练前即已确定，推理时所有输入仍沿同一计算图执行。第\ref{chap:deputy}章由此将条件变量由静态结构状态扩展到运行时词元状态，研究推理阶段的计算资源配置。
+至此，第\ref{chap:bslora}章与本章共同回答了本文的科学问题一，分别从跨模块多粒度共享与跨层非均匀容量分配两个维度提升了低秩适配训练的参数效率。然而，这两项配置均在训练或部署前静态确定，进入在线推理阶段后，所有输入词元仍沿固定密集计算图执行。围绕第\ref{sec:scientific_problem}节提出的科学问题二（动态推理加速），第\ref{chap:deputy}章进一步将低秩结构延伸至运行时，研究词元级动态低秩计算替代与混合KV缓存机制。
 
 \ifthenelse{\equal{\BlindReview}{true}}{}{%
 本章工作已发表于期刊《Information Processing \& Management》\cite{zhou2026lara}。}
