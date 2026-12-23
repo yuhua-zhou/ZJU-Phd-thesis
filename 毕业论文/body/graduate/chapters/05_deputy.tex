@@ -181,7 +181,6 @@ S_{\mathrm{dense}}=2(M+N)d,\qquad S_{\mathrm{hybrid}}=2(Md+Nr),
 该式说明，缓存收益同时取决于低秩分支的词元比例和$r/d$压缩率。图\ref{deputy:fig:cache_result_avg_storage}给出了Llama2-7B在Alpaca与SAMSum数据集上、不同批量大小下的缓存存储结果。实验仅统计KV缓存占用，混合缓存的平均存储节省约为38\%。
 
 混合KV缓存使计算路径与自回归状态的组织方式相协调。低秩执行减少当前词元的计算与存储开销，同时为后续词元保留可访问的历史信息。这说明，在线条件计算需要联合考虑当前计算成本和历史状态可用性，仅削减当前步骤的FLOPs不足以保证自回归推理的完整性。
-\ThesisEmitFigure{deputy:fig:rank_selection}
 \FloatBarrier
 
 \section{实验设置}
