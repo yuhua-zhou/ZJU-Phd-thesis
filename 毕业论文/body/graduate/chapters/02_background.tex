@@ -23,7 +23,7 @@ Q &= H^{(l)}W_Q,\quad K=H^{(l)}W_K,\quad V=H^{(l)}W_V,\\
 
 围绕长上下文推理中的KV缓存压缩，StreamingLLM\cite{xiao2023streamingllm}发现保留初始汇聚词元（Attention Sink）与近期滑动窗口即可维持流式生成；H$_2$O\cite{zhang2023h2o}、Scissorhands\cite{liu2024scissorhands}、SnapKV\cite{li2024snapkv}、PyramidKV\cite{cai2024pyramidkv}和Keyformer\cite{adnan2024keyformer}则根据累计注意力得分或层级金字塔预算动态驱逐非关键历史词元。这些工作揭示了历史KV状态在词元与层维度上的非均匀重要性；同时它们也表明，任何在推理期动态跳过或替换注意力计算的加速机制，都必须协同处理历史KV缓存的一致性维护问题。
 
-\section{第一大类：大语言模型低秩适配训练相关研究}
+\section{大语言模型低秩适配训练相关研究}
 \label{sec:low_rank_training_review}
 
 针对第\ref{chap:intro}章提出的\textbf{科学问题一}（训练期参数与显存受限下的低秩参数高效建模与容量分配），本节按照“探索思路—宏观方案—现有具体方案及局限”三个层次梳理低秩适配训练领域的相关工作。
@@ -63,7 +63,7 @@ Q &= H^{(l)}W_Q,\quad K=H^{(l)}W_K,\quad V=H^{(l)}W_V,\\
 
 \textbf{现有方案的局限与本文切入点（第\ref{chap:lara}章）。} 以AdaLoRA为代表的训练期动态裁剪方法需在训练初期分配较大的初始秩（如目标平均秩为8时初始秩需设为12或更高），不仅显著增加了训练显存开销与迭代裁剪耗时，而且在剪枝模型恢复任务中容易受较大剪枝误差干扰而导致性能不及标准LoRA；而RankAdaptor等早期代理搜索方法仅将离散的模型名称作为输入特征，未能显式刻画剪枝后各层的权重奇异值谱与剪枝率状态，因此无法泛化至未见剪枝率或未见模型架构。针对这一瓶颈，本文第\ref{chap:lara}章提出\textbf{LaRA}\cite{zhou2026lara}，融合逐层SVD谱信息、剪枝比例与位置特征构建统一结构状态表示，通过多目标性能评分模型与强化学习秩分配器在恢复训练前低成本生成可跨模型迁移的逐层秩配置。
 
-\section{第二大类：大语言模型动态推理加速相关研究}
+\section{大语言模型动态推理加速相关研究}
 \label{sec:dynamic_inference_review}
 
 针对第\ref{chap:intro}章提出的\textbf{科学问题二}（在线推理算力、时延预算与KV缓存受限下的动态低秩替代与多预算深度路由），本节同样按照“探索思路—宏观方案—现有具体方案及局限”三个层次梳理推理加速领域的相关工作。
@@ -131,121 +131,32 @@ Q &= H^{(l)}W_Q,\quad K=H^{(l)}W_K,\quad V=H^{(l)}W_V,\\
 为全面、客观地检验本文提出的低秩适配训练方法（第3、4章）与动态推理加速方法（第5、6章）在资源受限条件下的任务能力保持度与系统效率收益，本文采用了一套覆盖指令微调、常识推理、多学科综合知识、数学与逻辑推理、对话摘要以及语言建模的标准化数据集与评测基准体系。本节对所涉及的每一个训练数据集和评测基准的任务定义、**输入形式（Input）**、**期望输出（Output）**以及**评测指标与判优准则（Evaluation Metric \& Criterion）**进行详细说明。
 
 \subsection{训练与指令微调数据集详解}
-本文四项研究均遵循指令微调（Instruction Tuning）范式对基础模型进行适配、剪枝恢复或路由联合训练，主要涉及以下三个数据集：
-\begin{enumerate}
-    \item \textbf{Alpaca（Cleaned Stanford Alpaca）\cite{taori2023stanford}：} 本文第3、4、5、6章共同采用的核心指令微调训练集，包含约52,000条高质量指令--响应样本。
-    \begin{itemize}
-        \item \textbf{输入形式：} 由任务指令（Instruction，如“解释光合作用的过程”）和可选的附加输入上下文（Input Context）拼接并套用标准Alpaca提示模板构成的文本序列$x$。
-        \item \textbf{输出形式：} 遵循指令生成的开放式目标文本响应序列$y=(y_1,\dots,y_T)$。
-        \item \textbf{训练目标与作用：} 最小化目标响应词元序列的条件自回归交叉熵损失$\mathcal{L}_{\mathrm{CE}} = -\sum_{t=1}^T \log P(y_t \mid x, y_{<t})$，用于赋予基础模型通用的指令遵循与多任务零样本泛化能力。
-    \end{itemize}
-    \item \textbf{FLAN-V2（CoT Subset）\cite{chung2022flanv2}：} 第3章用于检验低秩参数共享方法跨训练语料鲁棒性的辅助指令微调集。
-    \begin{itemize}
-        \item \textbf{输入形式：} 融合了多样化任务模板与思维链（Chain-of-Thought, CoT）引导提示的复杂推理指令文本。
-        \item \textbf{输出形式：} 包含逐步推理过程及最终结论的目标文本序列。
-        \item \textbf{训练目标与作用：} 与Alpaca完全独立地训练模型，验证多粒度共享结构在不同分布微调语料下是否仍能稳定保持常识推理性能。
-    \end{itemize}
-    \item \textbf{SAMSum\cite{gliwa2019samsum}：} 第5章与第6章用于长上下文生成质量评估、KV缓存显存测量及端到端解码吞吐率测试的对话摘要数据集（包含约14,732条训练对话与819条测试对话）。
-    \begin{itemize}
-        \item \textbf{输入形式：} 多名参与者之间带有口语化特征的多轮日常聊天对话文本（Dialogue）。
-        \item \textbf{输出形式：} 高度凝练、准确概括对话核心事件与人物意图的第三人称简短摘要文本（Summary）。
-        \item \textbf{评测指标与判优准则：} 采用文本生成质量指标\textbf{ROUGE-1、ROUGE-2和ROUGE-L}\cite{lin2004rouge}（分别衡量生成摘要与参考摘要之间的单字一元语法、二元语法重叠F1值以及最长公共子序列F1值，\textbf{数值越高越好$\uparrow$}），同时在该数据集的长序列生成过程中实测GPU解码吞吐量（Tokens/s，$\uparrow$）与KV缓存显存占用（MB/GB，$\downarrow$）。
-    \end{itemize}
-\end{enumerate}
+本文四项研究均遵循指令微调（Instruction Tuning）范式对基础模型进行适配、剪枝恢复或路由联合训练，主要涉及三个数据集。
+
+\textbf{Alpaca（Cleaned Stanford Alpaca）\cite{taori2023stanford}} 是本文第3、4、5、6章共同采用的核心指令微调训练集，包含约52,000条高质量指令--响应样本。其输入为由任务指令（Instruction，如“解释光合作用的过程”）和可选的附加输入上下文拼接、并套用标准Alpaca提示模板构成的文本序列$x$，输出为遵循指令生成的开放式目标文本响应序列$y=(y_1,\dots,y_T)$；训练时最小化目标响应词元序列的条件自回归交叉熵损失$\mathcal{L}_{\mathrm{CE}} = -\sum_{t=1}^T \log P(y_t \mid x, y_{<t})$，用于赋予基础模型通用的指令遵循与多任务零样本泛化能力。
+
+\textbf{FLAN-V2（CoT Subset）\cite{chung2022flanv2}} 是第3章用于检验低秩参数共享方法跨训练语料鲁棒性的辅助指令微调集，其输入为融合了多样化任务模板与思维链（Chain-of-Thought, CoT）引导提示的复杂推理指令文本，输出为包含逐步推理过程及最终结论的目标文本序列；该集合与Alpaca完全独立地训练模型，用于验证多粒度共享结构在不同分布微调语料下是否仍能稳定保持常识推理性能。
+
+\textbf{SAMSum\cite{gliwa2019samsum}} 是第5、6章用于长上下文生成质量评估、KV缓存显存测量及端到端解码吞吐率测试的对话摘要数据集，包含约14,732条训练对话与819条测试对话。其输入为多名参与者之间带有口语化特征的多轮日常聊天对话文本，输出为高度凝练、准确概括对话核心事件与人物意图的第三人称简短摘要文本；评测采用文本生成质量指标ROUGE-1、ROUGE-2和ROUGE-L\cite{lin2004rouge}，分别衡量生成摘要与参考摘要之间的单字一元语法、二元语法重叠F1值以及最长公共子序列F1值（数值越高越好$\uparrow$），同时在长序列生成过程中实测GPU解码吞吐量（Tokens/s，$\uparrow$）与KV缓存显存占用（$\downarrow$）。
 
 \subsection{零样本常识推理评测基准（Commonsense Reasoning Benchmarks）详解}
 零样本常识推理（Zero-Shot Commonsense Reasoning）是贯穿本文第3、4、5、6全部四个主章节的核心共同评测锚点。为消除人工提示工程差异，本文统一采用开源标准评测框架\textbf{LM Evaluation Harness（lm-eval-harness）}\cite{gao2023lmeval}。在该评测协议下，对于给定的问题或前缀$x$以及$K$个候选选项$\{c_1, \dots, c_K\}$，模型分别计算每个候选选项在给定前缀下的长度归一化条件对数似然得分：
 \begin{equation}
 \mathrm{Score}(c_k \mid x) = \frac{1}{|c_k|} \sum_{t=1}^{|c_k|} \log P_{\Theta}(c_{k,t} \mid x, c_{k,<t}),
 \end{equation}
-并选取似然得分最高的选项$\hat{k} = \arg\max_k \mathrm{Score}(c_k \mid x)$作为预测答案。该任务族包含以下8个标准基准（判优准则均为\textbf{分类准确率 Accuracy，数值越高越好$\uparrow$}）：
+并选取似然得分最高的选项$\hat{k} = \arg\max_k \mathrm{Score}(c_k \mid x)$作为预测答案。
 
-\begin{enumerate}
-    \item \textbf{BoolQ（Boolean Questions）\cite{clark2019boolq}：} 自然阅读理解是非问答基准（验证集3,270题）。
-    \begin{itemize}
-        \item \textbf{输入：} 一段维基百科背景段落（Passage）以及一个自然产生的复杂是非问题（Question）。
-        \item \textbf{输出与判优：} 二分类选项\texttt{\{Yes, No\}}；预测标签与真实布尔答案一致则判为正确，统计总体准确率（Acc. $\uparrow$）。
-    \end{itemize}
-    \item \textbf{PIQA（Physical Interaction Question Answering）\cite{bisk2020piqa}：} 物理世界交互常识问答基准（验证集1,838题）。
-    \begin{itemize}
-        \item \textbf{输入：} 一个日常物理操作目标（Goal，如“如何用日常物品制作临时漏斗”）。
-        \item \textbf{输出与判优：} 两个候选物理解决方案\texttt{\{Solution 1, Solution 2\}}；模型通过似然打分选出符合物理规律的方案，统计准确率（Acc. $\uparrow$）。
-    \end{itemize}
-    \item \textbf{HellaSwag\cite{zellers2019hellaswag}：} 具有对抗性负样本的日常情境常识完形填空基准（验证集10,042题）。
-    \begin{itemize}
-        \item \textbf{输入：} 来自活动网（ActivityNet）或WikiHow的一段事件上下文描述前缀。
-        \item \textbf{输出与判优：} 四个候选后续事件结局句子（其中三个为对抗生成的高迷惑性错误结局）；按长度归一化对数似然选出最合理结局，统计准确率（Acc. $\uparrow$）。
-    \end{itemize}
-    \item \textbf{WinoGrande\cite{sakaguchi2021winogrande}：} 大规模对抗性威诺格拉德模式代词消歧基准（验证集1,267题）。
-    \begin{itemize}
-        \item \textbf{输入：} 包含两个候选名词实体和一个指代空白（\texttt{\_}）的复杂常识句子。
-        \item \textbf{输出与判优：} 两个候选指代实体选项\texttt{\{Option 1, Option 2\}}；比较将两个选项填入空白后的条件似然得分，统计消歧准确率（Acc. $\uparrow$）。
-    \end{itemize}
-    \item \textbf{ARC-Easy 与 ARC-Challenge（AI2 Reasoning Challenge）\cite{clark2018arc}：} 美国小学至初中科学考试多项选择问答基准（ARC-Easy含2,376题基础科学题，ARC-Challenge含1,172题仅靠检索或词共现无法解决的高难度推理科学题）。
-    \begin{itemize}
-        \item \textbf{输入：} 一个自然科学问题题干（Question）。
-        \item \textbf{输出与判优：} 四个候选答案选项\texttt{\{A, B, C, D\}}；按长度归一化对数似然选择最优项，分别统计Easy与Challenge子集的准确率（Acc. $\uparrow$）。
-    \end{itemize}
-    \item \textbf{OpenBookQA（OBQA）\cite{mihaylov2018can}：} 开卷科学事实与多步常识结合问答基准（测试集500题）。
-    \begin{itemize}
-        \item \textbf{输入：} 需要结合核心科学事实与日常世界常识进行多跳推理的问题题干。
-        \item \textbf{输出与判优：} 四个候选答案选项\texttt{\{A, B, C, D\}}；以长度归一化对数似然最高者为准，统计准确率（Acc. $\uparrow$）。
-    \end{itemize}
-    \item \textbf{SocialIQA（SIQA）\cite{sap2019siqa}：} 社交互动与人类心理意图常识推理基准（验证集1,954题，用于第3、5、6章）。
-    \begin{itemize}
-        \item \textbf{输入：} 一段描述人类社交行为的情境（Context）及关于人物动机、情绪反应或后续行为的问题。
-        \item \textbf{输出与判优：} 三个候选答案选项\texttt{\{A, B, C\}}；选出最大似然选项，统计准确率（Acc. $\uparrow$）。
-    \end{itemize}
-\end{enumerate}
+该任务族包含以下8个标准基准，判优准则均为分类准确率（Accuracy，数值越高越好$\uparrow$）。\textbf{BoolQ（Boolean Questions）\cite{clark2019boolq}} 是自然阅读理解是非问答基准（验证集3,270题），输入为一段维基百科背景段落与一个自然产生的复杂是非问题，模型在\texttt{\{Yes, No\}}二分类选项上作答，预测标签与真实布尔答案一致则计为正确。\textbf{PIQA（Physical Interaction Question Answering）\cite{bisk2020piqa}} 是物理世界交互常识问答基准（验证集1,838题），输入为一个日常物理操作目标（如“如何用日常物品制作临时漏斗”），模型通过似然打分从两个候选解决方案中选出符合物理规律者。\textbf{HellaSwag\cite{zellers2019hellaswag}} 是具有对抗性负样本的日常情境常识完形填空基准（验证集10,042题），输入为来自活动网（ActivityNet）或WikiHow的一段事件上下文前缀，模型需从四个候选结局句子（其中三个为对抗生成的高迷惑性错误结局）中按长度归一化对数似然选出最合理者。\textbf{WinoGrande\cite{sakaguchi2021winogrande}} 是大规模对抗性威诺格拉德模式代词消歧基准（验证集1,267题），输入为包含两个候选名词实体和一个指代空白的复杂常识句子，通过比较将两个候选实体填入空白后的条件似然得分进行消歧。\textbf{ARC-Easy 与 ARC-Challenge（AI2 Reasoning Challenge）\cite{clark2018arc}} 是美国小学至初中科学考试多项选择问答基准（ARC-Easy含2,376题基础科学题，ARC-Challenge含1,172题仅靠检索或词共现无法解决的高难度推理科学题），输入为一个自然科学问题题干，模型按长度归一化对数似然从四个选项\texttt{\{A, B, C, D\}}中选择最优项，并分别统计两个子集的准确率。\textbf{OpenBookQA（OBQA）\cite{mihaylov2018can}} 是开卷科学事实与多步常识结合问答基准（测试集500题），输入为需要结合核心科学事实与日常世界常识进行多跳推理的问题题干，以四选项中长度归一化对数似然最高者为预测。\textbf{SocialIQA（SIQA）\cite{sap2019siqa}} 是社交互动与人类心理意图常识推理基准（验证集1,954题，用于第3、5、6章），输入为一段描述人类社交行为的情境及关于人物动机、情绪反应或后续行为的问题，模型从三个候选答案\texttt{\{A, B, C\}}中选出最大似然选项。
 
 \subsection{综合学科知识、数学推理与专业阅读理解基准详解}
-除常识推理外，本文还在各章引入了对知识容量和长链路逻辑推演更为敏感的专项评测基准：
-\begin{enumerate}
-    \item \textbf{MMLU（Massive Multitask Language Understanding）\cite{hendrycks2021mmlu}：} 大规模多任务多学科知识理解基准（涵盖STEM、人文社科、专业医学与法律等57个学科，共约14,042道测试题，用于第3、5章）。
-    \begin{itemize}
-        \item \textbf{输入：} 零样本（0-shot）或带有5个学科示例的少样本（5-shot）学科专业问题及四个选项描述。
-        \item \textbf{输出与判优：} 模型在四个选项标记字母\texttt{\{A, B, C, D\}}上的输出对数概率；选取概率最高者并与标准答案比对，计算57个学科的宏平均准确率（Macro-Avg Acc. $\uparrow$）。
-    \end{itemize}
-    \item \textbf{GSM8K（Grade School Math 8K）\cite{cobbe2021gsm8k}：} 高质量小学数学应用题多步推理基准（测试集1,319题，用于第3、5、6章）。
-    \begin{itemize}
-        \item \textbf{输入：} 需要2至8步初等算术运算求解的自然语言数学应用题题干。
-        \item \textbf{输出与判优：} 自回归生成的逐步算术推导过程（思维链）以及在特定分隔符（如\texttt{\#\#\#\#}）后给出的最终数值答案；采用\textbf{精确匹配准确率（Exact Match, EM $\uparrow$）}判优，仅当提取出的最终数值与标准答案完全一致时计为正确。
-    \end{itemize}
-    \item \textbf{MedQA\cite{jin2020disease}：} 专业医疗执业资格考试（USMLE）多选问答基准（用于第5章）。
-    \begin{itemize}
-        \item \textbf{输入：} 详细的临床患者病史、体征描述及医学诊断/治疗问题。
-        \item \textbf{输出与判优：} 四个或五个专业医学候选选项；按对数似然得分选择最优项，以准确率（Acc. $\uparrow$）判优。
-    \end{itemize}
-    \item \textbf{COPA（Choice of Plausible Alternatives）\cite{gordon2012copa}：} 因果关系常识推理基准（来自SuperGLUE，用于第5章）。
-    \begin{itemize}
-        \item \textbf{输入：} 一个前提事件句子（Premise）以及因果提问方向（询问原因“What was the cause of this?”或结果“What happened as a result?”）。
-        \item \textbf{输出与判优：} 两个候选事件句子；比较两者的条件对数似然得分，以准确率（Acc. $\uparrow$）判优。
-    \end{itemize}
-    \item \textbf{LogiQA\cite{liu2020logiqa}：} 国家公务员考试逻辑推理阅读理解基准（用于第5章）。
-    \begin{itemize}
-        \item \textbf{输入：} 一段包含严密逻辑演绎关系的论述段落及逻辑推理问题。
-        \item \textbf{输出与判优：} 四个候选逻辑结论选项\texttt{\{A, B, C, D\}}；以准确率（Acc. $\uparrow$）判优。
-    \end{itemize}
-    \item \textbf{CoQA（Conversational Question Answering）\cite{reddy2019coqa}：} 多轮对话式机器阅读理解基准（用于第5章）。
-    \begin{itemize}
-        \item \textbf{输入：} 一篇故事背景文章（Passage）、前序多轮问答历史以及当前轮次的问题。
-        \item \textbf{输出与判优：} 模型生成的自由文本简短回答；通过计算预测答案与人工参考答案之间的词元级重叠度（F1/Accuracy $\uparrow$）判优。
-    \end{itemize}
-\end{enumerate}
+除常识推理外，本文还在各章引入了对知识容量和长链路逻辑推演更为敏感的专项评测基准。\textbf{MMLU（Massive Multitask Language Understanding）\cite{hendrycks2021mmlu}} 是大规模多任务多学科知识理解基准（涵盖STEM、人文社科、专业医学与法律等57个学科，共约14,042道测试题，用于第3、5章），输入为零样本（0-shot）或带5个学科示例的少样本（5-shot）学科专业问题及四个选项描述，模型取四个选项标记字母\texttt{\{A, B, C, D\}}上输出对数概率的最高者与标准答案比对，计算57个学科的宏平均准确率（Macro-Avg Acc. $\uparrow$）。\textbf{GSM8K（Grade School Math 8K）\cite{cobbe2021gsm8k}} 是高质量小学数学应用题多步推理基准（测试集1,319题，用于第3、5、6章），输入为需要2至8步初等算术运算求解的自然语言应用题题干，模型自回归生成逐步算术推导过程（思维链）及在特定分隔符（如\texttt{\#\#\#\#}）后给出的最终数值答案，采用精确匹配准确率（Exact Match, EM $\uparrow$）判优，仅当提取出的最终数值与标准答案完全一致时计为正确。\textbf{MedQA\cite{jin2020disease}} 是专业医疗执业资格考试（USMLE）多选问答基准（用于第5章），输入为详细的临床患者病史、体征描述及医学诊断或治疗问题，模型按对数似然得分从四个或五个专业医学候选选项中选择最优项，以准确率（Acc. $\uparrow$）判优。\textbf{COPA（Choice of Plausible Alternatives）\cite{gordon2012copa}} 是来自SuperGLUE的因果关系常识推理基准（用于第5章），输入为一个前提事件句子及因果提问方向（询问原因或结果），模型比较两个候选事件句子的条件对数似然得分，以准确率（Acc. $\uparrow$）判优。\textbf{LogiQA\cite{liu2020logiqa}} 是国家公务员考试逻辑推理阅读理解基准（用于第5章），输入为一段包含严密逻辑演绎关系的论述段落及逻辑推理问题，模型从四个候选逻辑结论\texttt{\{A, B, C, D\}}中作答，以准确率（Acc. $\uparrow$）判优。\textbf{CoQA（Conversational Question Answering）\cite{reddy2019coqa}} 是多轮对话式机器阅读理解基准（用于第5章），输入为一篇故事背景文章、前序多轮问答历史以及当前轮次的问题，模型生成自由文本简短回答，通过计算预测答案与人工参考答案之间的词元级重叠度（F1/Accuracy $\uparrow$）判优。
 
 \subsection{语言建模困惑度基准（Language Modeling Perplexity）详解}
-在动态推理加速（如第5章Deputy和第6章动机分析）中，仅靠离散分类准确率有时难以察觉连续概率分布的轻微退化。为此，本文引入两个经典的语言建模基准评估生成分布保真度：
-\begin{enumerate}
-    \item \textbf{WikiText-2\cite{merity2017wikitext} 与 Penn Treebank（PTB）\cite{marcus1993ptb}：} 分别构建自优质维基百科长文章与华尔街日报语料的标准语言建模测试集。
-    \begin{itemize}
-        \item \textbf{输入：} 连续的长文本词元序列$X = (x_1, x_2, \dots, x_N)$（按固定滑动窗口或上下文长度切分）。
-        \item \textbf{输出与判优准则：} 模型在每一个位置$t$预测下一个真实词元$x_t$的条件概率$P_{\Theta}(x_t \mid x_{<t})$，并据此计算整个测试集上的\textbf{困惑度（Perplexity, PPL）}：
-        \begin{equation}
-        \mathrm{PPL}(X) = \exp\left( -\frac{1}{N} \sum_{t=1}^{N} \log P_{\Theta}(x_t \mid x_{<t}) \right).
-        \end{equation}
-        \textbf{PPL数值越低越好（$\downarrow$）}：PPL越低，说明动态跳过或低秩替代后的模型对真实自然语言序列的预测置信度越高、语言生成分布越稳定。
-    \end{itemize}
-\end{enumerate}
+在动态推理加速（如第5章Deputy和第6章动机分析）中，仅靠离散分类准确率有时难以察觉连续概率分布的轻微退化。为此，本文引入两个经典的语言建模基准评估生成分布保真度：\textbf{WikiText-2\cite{merity2017wikitext}} 与 \textbf{Penn Treebank（PTB）\cite{marcus1993ptb}}，分别构建自优质维基百科长文章与华尔街日报语料。其输入为按固定滑动窗口或上下文长度切分的连续长文本词元序列$X = (x_1, x_2, \dots, x_N)$；模型在每个位置$t$预测下一个真实词元$x_t$的条件概率$P_{\Theta}(x_t \mid x_{<t})$，并据此计算整个测试集上的困惑度（Perplexity, PPL）：
+\begin{equation}
+\mathrm{PPL}(X) = \exp\left( -\frac{1}{N} \sum_{t=1}^{N} \log P_{\Theta}(x_t \mid x_{<t}) \right).
+\end{equation}
+困惑度数值越低越好（$\downarrow$）：PPL越低，说明动态跳过或低秩替代后的模型对真实自然语言序列的预测置信度越高、语言生成分布越稳定。
 
 \subsection{数据集规格与资源评估指标汇总表}
 表\ref{tab:benchmark_details}全面汇总了本文所使用的全部训练数据集与评测基准的输入输出规格、评估指标、判优方向及应用章节；表\ref{tab:resource_metrics}则总结了与任务质量指标配合使用的参数、计算与运行时系统资源指标。

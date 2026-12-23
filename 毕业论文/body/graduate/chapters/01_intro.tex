@@ -99,26 +99,26 @@
 ]
 \def\ovcard#1#2#3#4#5#6#7#8#9{%
   \node[fill=ov#3Head, draw=ov#3Edge, line width=0.6pt, text=black,
-    font=\small\bfseries, minimum width=3.1cm, minimum height=0.6cm,
+    font=\small\bfseries, minimum width=3.5cm, minimum height=0.6cm,
     inner sep=1pt, anchor=north] (#1h) at (#2,0)
     {#4\,{\normalfont\scriptsize 第\ref{#5}章}};
-  \node[draw=ov#3Edge, line width=0.6pt, fill=white, text width=2.9cm,
-    minimum width=3.1cm, minimum height=2.15cm, align=flush center, inner sep=3pt,
+  \node[draw=ov#3Edge, line width=0.6pt, fill=white, text width=3.4cm,
+    minimum width=3.5cm, minimum height=2.15cm, align=flush left, inner sep=4pt,
     font=\scriptsize\linespread{1.05}\selectfont, below=0pt of #1h] (#1b)
-    {{\small\bfseries\color{ov#3Edge}#6}\\[2pt]
+    {\makebox[\linewidth][c]{\small\bfseries\color{ov#3Edge}#6}\\[2pt]
      针对：#7\\ 核心：#8\\ 目标：#9};
 }
-\ovcard{bs}{1.55}{Param}{BSLoRA}{chap:bslora}{多粒度低秩共享}
+\ovcard{bs}{1.70}{Param}{BSLoRA}{chap:bslora}{多粒度低秩共享}
   {子问题 1.1}{私有/层内/层间+形状变换}{大幅压缩多任务参数}
-\ovcard{la}{5.40}{Param}{LaRA}{chap:lara}{层级低秩容量分配}
+\ovcard{la}{5.65}{Param}{LaRA}{chap:lara}{层级低秩容量分配}
   {子问题 1.2}{结构特征+代理评分RL分配}{消除层间固定秩错配}
-\ovcard{de}{9.75}{Comp}{Deputy}{chap:deputy}{动态低秩计算替代}
+\ovcard{de}{9.70}{Comp}{Deputy}{chap:deputy}{动态低秩计算替代}
   {子问题 2.1}{LSE低秩分支+混合KV缓存}{削减词元FLOPs与KV显存}
-\ovcard{bu}{13.60}{Comp}{BUDDY}{chap:buddy}{多预算动态深度路由}
+\ovcard{bu}{13.65}{Comp}{BUDDY}{chap:buddy}{多预算动态深度路由}
   {子问题 2.2}{硬Top-$k$+首层KV在线重规划}{请求级预算可控与实际加速}
 
-% 阶段标题与背景面板（限定宽度分两行，避免中间相撞）
-\node[ovstage] (tA) at (3.475,0.12)
+% 阶段标题与背景面板
+\node[ovstage] (tA) at (3.675,0.12)
   {{\small\bfseries\color{ovParamEdge}科学问题一：低秩适配训练方法论}\\
    {\scriptsize\color{black!70}受限资源：适配参数存储与显存容量}};
 \node[ovstage] (tB) at (11.675,0.12)
