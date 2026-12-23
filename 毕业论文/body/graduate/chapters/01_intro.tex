@@ -82,44 +82,51 @@
 
 \begin{figure}[htbp]
 \centering
-\definecolor{ovParam}{RGB}{38,90,150}
-\definecolor{ovComp}{RGB}{185,80,30}
+% 配色取自各章总览大图的浅色系：青/浅橙底色、深蓝/深橙描边与文字。
+\definecolor{ovParamEdge}{HTML}{3F6FB0}
+\definecolor{ovParamHead}{HTML}{C2DEE6}
+\definecolor{ovParamPanel}{HTML}{EAF3FB}
+\definecolor{ovCompEdge}{HTML}{C0591A}
+\definecolor{ovCompHead}{HTML}{F7CCAD}
+\definecolor{ovCompPanel}{HTML}{FDEDE0}
 \begin{tikzpicture}[
   >={Stealth[length=2mm,width=1.6mm]},
-  ovhead/.style={fill=#1, text=white, font=\small\bfseries, minimum width=3.1cm,
-    minimum height=0.6cm, inner sep=1pt, anchor=north},
-  ovbody/.style={draw=#1, line width=0.6pt, fill=white, text width=2.9cm,
-    minimum width=3.1cm, minimum height=2.15cm, align=flush center, inner sep=3pt,
-    font=\scriptsize\linespread{1.05}\selectfont},
   ovpanel/.style={rounded corners=5pt, fill=#1, inner sep=6pt},
   ovarrow/.style={->, line width=0.8pt, draw=black!60},
   ovnote/.style={font=\scriptsize\linespread{1.05}\selectfont, text=black!75,
-    align=flush center, text width=3.6cm},
+    align=flush center, text width=3.5cm},
+  ovstage/.style={anchor=south, align=center, text width=6.8cm, inner sep=1pt},
 ]
 \def\ovcard#1#2#3#4#5#6#7#8#9{%
-  \node[ovhead=#3] (#1h) at (#2,0)
-    {#4\enspace{\normalfont\scriptsize 第\ref{#5}章}};
-  \node[ovbody=#3, below=0pt of #1h] (#1b)
-    {{\small\bfseries\color{#3}#6}\\[2pt]
+  \node[fill=ov#3Head, draw=ov#3Edge, line width=0.6pt, text=black,
+    font=\small\bfseries, minimum width=3.1cm, minimum height=0.6cm,
+    inner sep=1pt, anchor=north] (#1h) at (#2,0)
+    {#4\,{\normalfont\scriptsize 第\ref{#5}章}};
+  \node[draw=ov#3Edge, line width=0.6pt, fill=white, text width=2.9cm,
+    minimum width=3.1cm, minimum height=2.15cm, align=flush center, inner sep=3pt,
+    font=\scriptsize\linespread{1.05}\selectfont, below=0pt of #1h] (#1b)
+    {{\small\bfseries\color{ov#3Edge}#6}\\[2pt]
      针对：#7\\ 核心：#8\\ 目标：#9};
 }
-\ovcard{bs}{1.55}{ovParam}{BSLoRA}{chap:bslora}{多粒度低秩共享}
+\ovcard{bs}{1.55}{Param}{BSLoRA}{chap:bslora}{多粒度低秩共享}
   {子问题 1.1}{私有/层内/层间+形状变换}{大幅压缩多任务参数}
-\ovcard{la}{5.40}{ovParam}{LaRA}{chap:lara}{层级低秩容量分配}
+\ovcard{la}{5.40}{Param}{LaRA}{chap:lara}{层级低秩容量分配}
   {子问题 1.2}{结构特征+代理评分RL分配}{消除层间固定秩错配}
-\ovcard{de}{9.75}{ovComp}{Deputy}{chap:deputy}{动态低秩计算替代}
+\ovcard{de}{9.75}{Comp}{Deputy}{chap:deputy}{动态低秩计算替代}
   {子问题 2.1}{LSE低秩分支+混合KV缓存}{削减词元FLOPs与KV显存}
-\ovcard{bu}{13.60}{ovComp}{BUDDY}{chap:buddy}{多预算动态深度路由}
+\ovcard{bu}{13.60}{Comp}{BUDDY}{chap:buddy}{多预算动态深度路由}
   {子问题 2.2}{硬Top-$k$+首层KV在线重规划}{请求级预算可控与实际加速}
 
-% 阶段标题与背景面板
-\node[anchor=south, font=\small\bfseries, text=ovParam] (tA) at (3.475,0.08)
-  {科学问题一：低秩适配训练方法论\enspace{\normalfont\scriptsize（参数与显存受限）}};
-\node[anchor=south, font=\small\bfseries, text=ovComp] (tB) at (11.675,0.08)
-  {科学问题二：动态推理加速计算机制\enspace{\normalfont\scriptsize（算力、时延与KV缓存受限）}};
+% 阶段标题与背景面板（限定宽度分两行，避免中间相撞）
+\node[ovstage] (tA) at (3.475,0.12)
+  {{\small\bfseries\color{ovParamEdge}科学问题一：低秩适配训练方法论}\\
+   {\scriptsize\color{black!70}受限资源：适配参数存储与显存容量}};
+\node[ovstage] (tB) at (11.675,0.12)
+  {{\small\bfseries\color{ovCompEdge}科学问题二：动态推理加速计算机制}\\
+   {\scriptsize\color{black!70}受限资源：算力、服务时延与KV缓存}};
 \begin{scope}[on background layer]
-  \node[ovpanel=ovParam!8, fit=(tA)(bsh)(bsb)(lah)(lab)] (pA) {};
-  \node[ovpanel=ovComp!8, fit=(tB)(deh)(deb)(buh)(bub)] (pB) {};
+  \node[ovpanel=ovParamPanel, fit=(tA)(bsh)(bsb)(lah)(lab)] (pA) {};
+  \node[ovpanel=ovCompPanel, fit=(tB)(deh)(deb)(buh)(bub)] (pB) {};
 \end{scope}
 
 % 顶层总框
@@ -131,6 +138,7 @@
    {\footnotesize 核心受限资源：适配参数存储与显存容量 $\cdot$ 在线推理浮点算力（FLOPs）与服务时延预算 $\cdot$ 运行时KV缓存显存}};
 \draw[ovarrow] (frame.south -| pA.north) -- node[right, font=\scriptsize]{训练期低秩建模} (pA.north);
 \draw[ovarrow] (frame.south -| pB.north) -- node[right, font=\scriptsize]{推理期动态加速} (pB.north);
+% 说明：pA/pB 面板颜色已在上方 ovpanel 指定
 
 % 研究递进
 \draw[ovarrow, draw=black!70] ($(bsb.south)+(0.6,0)$) to[out=-40, in=-140]
@@ -146,15 +154,11 @@
 % 全文演进方向
 \path let \p1=(current bounding box.south), \p2=(pA.west), \p3=(pB.east) in
   coordinate (gl) at (\x2,\y1-0.5cm) coordinate (gr) at (\x3,\y1-0.5cm);
-\shade[left color=ovParam!28, right color=ovComp!28]
+\shade[left color=ovParamHead, right color=ovCompHead]
   ($(gl)+(0,0.3)$) -- ($(gr)+(-0.45,0.3)$) -- ($(gr)+(-0.45,0.42)$) -- (gr)
   -- ($(gr)+(-0.45,-0.42)$) -- ($(gr)+(-0.45,-0.3)$) -- ($(gl)+(0,-0.3)$) -- cycle;
-\node[font=\scriptsize, anchor=west, text=ovParam!80!black] at ($(gl)+(0.15,0)$)
-  {训练期：跨模块参数共享 $\rightarrow$ 跨层低秩容量分配};
-\node[font=\scriptsize\bfseries] at ($(gl)!0.5!(gr)$)
-  {低秩结构贯穿与资源粒度演进};
-\node[font=\scriptsize, anchor=east, text=ovComp!80!black] at ($(gr)+(-0.55,0)$)
-  {推理期：词元级低秩替代 $\rightarrow$ 请求级动态深度路由};
+\node[font=\scriptsize\bfseries, text=black!75] at ($(gl)!0.5!(gr)+(-0.22,0)$)
+  {低秩结构贯穿全文～资源粒度：参数\,$\rightarrow$\,层\,$\rightarrow$\,词元\,$\rightarrow$\,网络深度};
 \end{tikzpicture}
 \caption[本文研究内容与组织框架]{本文研究内容与总体组织框架。全文围绕资源受限大语言模型的两大科学问题展开，前两项研究（第3、4章）解决低秩适配训练中的参数共享与容量分配问题，后两项研究（第5、6章）解决在线推理中的动态低秩计算替代与多预算深度路由加速问题。}
 \label{fig:thesis_overview}
